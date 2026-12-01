@@ -47,6 +47,7 @@ class StoreThriftPlanRequest extends FormRequest
             'business_version' => ['required', 'integer', 'min:1'],
             'customer_agreement_attested' => ['required', 'accepted'],
             'predecessor_plan_id' => ['nullable', 'string', 'max:32'],
+            'carry_over_ngn' => ['nullable', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?\z/'],
         ];
     }
 

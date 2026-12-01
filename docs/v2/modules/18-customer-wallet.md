@@ -26,7 +26,7 @@ The product owner confirmed these decisions on 19 November 2026:
 | Wallet contribution authority | The assigned Agent records it as a collection method. It posts immediately with no Admin approval. Module 09 reversal applies.                            |
 | Transfer review               | A plan→wallet transfer posts on Agent confirmation with no Admin review. Admin control sits at the wallet payout, where money leaves the business.        |
 | Fee placement                 | Plan fees settle when money moves from the plan into the wallet, using the plan's immutable fee snapshot. Wallet payouts carry no fee or deduction in v1. |
-| End-of-cycle closure          | An End-of-cycle transfer does not close the plan. The Agent closes it through the separate Module 06 plan action once every settlement gate passes.       |
+| End-of-cycle closure          | A plan is handed off for settlement when it completes: the next plan can start at once, and the plan closes automatically after its savings reach the wallet and every settlement gate passes (§6.4). |
 | Automatic transfer            | When a plan becomes Completed, the system moves all its savings into the wallet automatically as an End-of-cycle transfer (§6.4).                         |
 | Other defaults                | The §18 defaults are accepted: same-plan refunding is allowed, one live wallet payout per Customer, and no wallet expiry, dormancy fee or interest.       |
 
@@ -139,11 +139,11 @@ When the wallet account is unmapped, unbalanced, or disagrees with the posting s
     - posts **Dr plan savings liability G / Cr wallet liability P / Cr fee income F / Cr other deduction D**;
     - settles the fee obligation;
     - sets the record to Posted;
-    - runs the existing full-withdrawal closure path (`early_termination_prepared` → Paused → settlement gates → Closed, or `closure_pending_at` with retry), exactly as for a posted Full withdrawal today;
+    - runs the existing full-withdrawal closure path (`early_termination_prepared` → Paused → settlement gates → Closed, or `closure_pending_at` with retry), exactly as for a posted Full withdrawal today. When a gate blocks, a Full transfer to the wallet also releases the Customer's open-plan slot (`settlement_handed_off`), so the Agent can start the next plan while the page settles and closes on its own. A Full withdrawal paid out by bank or cash keeps the slot until it closes, because that money is still in transit _(revised 1 December 2026)_;
     - writes audit and notification outbox records.
 4. No Admin review is required, because no money leaves the business and the fee is fixed by the agreed snapshot. _(Confirmed by the product owner, 19 November 2026.)_
 
-Partial, Full and End-of-cycle keep their Module 08 §5 meanings. An End-of-cycle transfer still needs a Completed plan. Closure after an End-of-cycle transfer remains the separate Module 06 plan action (confirmed by the product owner, 19 November 2026).
+Partial, Full and End-of-cycle keep their Module 08 §5 meanings. An End-of-cycle transfer still needs a Completed plan. A Completed plan is handed off for settlement at completion and closes automatically after its End-of-cycle transfer once every gate passes (§6.4, item 6; revised 1 December 2026, superseding the 19 November 2026 decision that closure stays a separate Module 06 action).
 
 ### 6.2 Wallet payout
 
@@ -175,9 +175,10 @@ When a plan becomes Completed (every active slot exactly funded, Module 07 §7.2
 3. When every check passes, it posts exactly as an Agent End-of-cycle transfer (§6.1): G = the plan's whole available savings, F from the fee snapshot, and P credited to the wallet. The transfer records the system as executor and the currently assigned Agent for attribution. The sweep becomes **Posted**.
 4. When a check fails, nothing posts. The sweep becomes **Pending** with a named blocker (for example `customer_restricted`, `fee_unsettled`, `wallet_unavailable`, `live_request`). A scheduled command retries pending sweeps every five minutes. A sweep still pending after 24 hours notifies the assigned Agent and appears on the Admin exceptions view.
 5. When the plan leaves Completed before the sweep posts (for example, a receipt reversal un-funds it), the sweep becomes **Superseded** and does nothing. A later completion records a new sweep.
-6. The plan stays Completed with zero savings after the sweep. Closure remains the Agent's Module 06 action (§1).
-7. The Agent can still run a manual End-of-cycle transfer while a sweep is pending, for example after resolving the blocker. Both paths take the same locks. Whichever posts first moves the money; the other finds nothing available and finishes as Posted (sweep) or with a "nothing to transfer" message (Agent).
-8. Only completions that happen after the `wallet` feature is activated get a sweep. Plans that were already Completed before activation need the Agent's manual End-of-cycle transfer.
+6. A plan is **handed off for settlement** in the transaction that completes it: it stays Completed but releases the Customer's open-plan slot, so the Agent can start the next plan at once, even before the sweep posts. The settlement gates are unchanged; they are evaluated after the sweep (or a manual End-of-cycle transfer) and then every five minutes (`plans:close-pending`), and the plan closes automatically once they all pass. Staff see the remaining gates on the plan page. A correction that reopens a handed-off plan can resume it only while the Customer has no other open plan.
+7. **Payments larger than the plan needs.** A receipt never carries more savings than the plan's remaining slots. When the Agent enters more, the receipt form offers to record just the amount that completes the plan; after recording, it takes the Agent to create the next plan and then to the receipt form with the remainder filled in. The excess is never credited to the wallet (cash top-up stays deferred, §2.2).
+8. The Agent can still run a manual End-of-cycle transfer while a sweep is pending, for example after resolving the blocker. Both paths take the same locks. Whichever posts first moves the money; the other finds nothing available and finishes as Posted (sweep) or with a "nothing to transfer" message (Agent).
+9. Only completions that happen after the `wallet` feature is activated get a sweep. Plans that were already Completed before activation need the Agent's manual End-of-cycle transfer.
 
 A receipt reversal on a plan that has already been swept needs the sweep's transfer reversed first, under the §10 wallet-availability gate.
 

@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('plans:close-pending {--limit=100}')]
-#[Description('Retry closing pages emptied by a full withdrawal whose settlement gates were blocked')]
+#[Description('Retry closing pages emptied by a full withdrawal or handed off for settlement, whose settlement gates were blocked')]
 class ClosePendingPlanPages extends Command
 {
     /**

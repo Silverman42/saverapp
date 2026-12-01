@@ -80,7 +80,13 @@ const props = withDefaults(
         cash_enabled?: boolean;
         wallet?: { active: boolean; available_kobo: number | null };
         initial_evidence?: string | null;
-        plans: Array<{ id: string; name: string; timezone: string | null }>;
+        plans: Array<{
+            id: string;
+            name: string;
+            timezone: string | null;
+            remaining_kobo?: number;
+        }>;
+        prefill?: { plan_id?: string | null; savings_ngn?: string | null };
         fee_obligations: Array<{
             id: number;
             description: string;
@@ -96,6 +102,7 @@ const props = withDefaults(
         cash_enabled: true,
         wallet: () => ({ active: false, available_kobo: null }),
         initial_evidence: null,
+        prefill: () => ({}),
     },
 );
 const FEE_ONLY = "__fee_only";
@@ -153,12 +160,15 @@ const form = useForm({
     customer_version: 0,
     assignment_version: 0,
     business_version: 0,
-    plan_id: props.plans[0]?.id ?? "",
+    plan_id:
+        props.plans.find((plan) => plan.id === props.prefill.plan_id)?.id ??
+        props.plans[0]?.id ??
+        "",
     plan_version: null as number | null,
     received_date: props.today,
     received_local_time: "",
     received_utc_offset: "",
-    savings_ngn: "",
+    savings_ngn: props.prefill.savings_ngn ?? "",
     fees: props.fee_obligations.map((fee) => ({
         obligation_id: fee.id,
         amount_ngn: "",
@@ -183,6 +193,45 @@ const previewHttp = useHttp({
     notes: "",
 });
 const preview = ref<Preview | null>(null);
+function nairaToKobo(amount: string): number | null {
+    if (!/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/.test(amount)) return null;
+    const [whole, fraction = ""] = amount.split(".");
+    return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+}
+function koboToNaira(kobo: number): string {
+    return (kobo / 100).toFixed(2);
+}
+const carryOverNgn = ref("");
+const overpayment = computed(() => {
+    if (props.replacement_reversal || form.allocations.length > 0) return null;
+    const remaining = props.plans.find(
+        (plan) => plan.id === form.plan_id,
+    )?.remaining_kobo;
+    const savings = nairaToKobo(form.savings_ngn);
+    if (remaining === undefined || remaining <= 0 || savings === null)
+        return null;
+    return savings > remaining
+        ? { needed: remaining, extra: savings - remaining }
+        : null;
+});
+function splitOverpayment(): void {
+    if (!overpayment.value) return;
+    const { needed, extra } = overpayment.value;
+    form.savings_ngn = koboToNaira(needed);
+    carryOverNgn.value = koboToNaira(extra);
+    preview.value = null;
+    form.preview_fingerprint = "";
+}
+watch(
+    () => [form.savings_ngn, form.plan_id],
+    () => {
+        const remaining = props.plans.find(
+            (plan) => plan.id === form.plan_id,
+        )?.remaining_kobo;
+        if (nairaToKobo(form.savings_ngn) !== remaining)
+            carryOverNgn.value = "";
+    },
+);
 const accessUnavailable = ref(false);
 const reviewMessage = ref("");
 const reviewNotice = ref<HTMLElement | null>(null);
@@ -516,6 +565,9 @@ function submit(retryOriginal = false): void {
             ),
         ),
         savings_ngn: data.savings_ngn || "0",
+        ...(carryOverNgn.value && !props.replacement_reversal
+            ? { carry_over_ngn: carryOverNgn.value }
+            : {}),
         fees: data.fees.filter(
             (fee) => fee.amount_ngn !== "" && fee.amount_ngn !== "0",
         ),
@@ -976,6 +1028,35 @@ async function lookupAttempt(): Promise<void> {
                                 validationError('amount')
                             "
                         />
+                        <div
+                            v-if="overpayment"
+                            role="status"
+                            class="bg-muted space-y-3 rounded-xl p-4 text-sm"
+                        >
+                            <p>
+                                This plan needs only
+                                {{ money(overpayment.needed) }} to finish.
+                                Record that here, then start the next plan for
+                                the remaining {{ money(overpayment.extra) }}.
+                            </p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                @click="splitOverpayment"
+                                >Record
+                                {{ money(overpayment.needed) }} now</Button
+                            >
+                        </div>
+                        <p
+                            v-else-if="carryOverNgn"
+                            role="status"
+                            class="text-muted-foreground text-sm"
+                        >
+                            After this payment completes the plan, you'll start
+                            the next plan with ₦{{ carryOverNgn }} ready to
+                            record.
+                        </p>
                     </div>
                     <div
                         v-if="fee_obligations.length"

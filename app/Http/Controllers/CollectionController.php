@@ -41,6 +41,8 @@ use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 class CollectionController extends Controller
 {
+    private const string NAIRA_PATTERN = '/\A(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?\z/';
+
     public function index(Request $request, ResourceScopeService $scope, CollectionWorkspaceService $workspace): Response
     {
         $business = BusinessProfile::current();
@@ -114,6 +116,11 @@ class CollectionController extends Controller
             'plans' => $plans->map(fn (ThriftPlan $plan): array => [
                 'id' => $plan->plan_id, 'name' => $plan->currentTermsRevision()?->name,
                 'timezone' => $plan->currentTermsRevision()?->timezone,
+                'remaining_kobo' => app(CollectionService::class)->remainingCapacityKobo($plan),
+            ]),
+            'prefill' => $request->validate([
+                'plan_id' => ['nullable', 'string', 'max:32'],
+                'savings_ngn' => ['nullable', 'string', 'regex:'.self::NAIRA_PATTERN],
             ]),
             'fee_obligations' => $obligations,
             'today' => CarbonImmutable::now(BusinessProfile::current()->timezone)->toDateString(),
@@ -151,9 +158,16 @@ class CollectionController extends Controller
 
     public function store(string $customer, StoreCollectionRequest $request, ResourceScopeService $scope, CollectionService $service): RedirectResponse
     {
+        $carryOver = $request->validate(['carry_over_ngn' => ['nullable', 'string', 'regex:'.self::NAIRA_PATTERN]])['carry_over_ngn'] ?? null;
         $receipt = $service->record($request->user(),
             $this->customer($scope, $request, $customer), $request->validated());
 
+        if ($carryOver !== null && $receipt->plan?->refresh()->isSettling()) {
+            Toast::success('Plan completed', 'Start the next plan to record the remaining ₦'.$carryOver.'.');
+
+            return redirect()->route('customers.plans.create', [$customer,
+                'predecessor_plan_id' => $receipt->plan->plan_id, 'carry_over_ngn' => $carryOver]);
+        }
         Toast::success('Payment recorded', 'The collection was recorded on the plan.');
 
         return redirect()->route('collections.show', $receipt);
@@ -227,11 +241,12 @@ class CollectionController extends Controller
                 && $plan->customerProfile->operational_status->value === 'active'
                 && Gate::forUser($request->user())->allows('recordCollection', $plan->customerProfile),
             'customer_id' => $plan->customerProfile->customer_id,
-            'can_renew' => in_array($plan->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true)
+            'can_renew' => (in_array($plan->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true) || $plan->isSettling())
                 && ! $plan->successor()->exists()
                 && $plan->customerProfile->operational_status->value === 'active'
                 && Gate::forUser($request->user())->allows('managePlan', $plan->customerProfile),
             'closure_pending' => $plan->closure_pending_at !== null,
+            'settling' => $plan->isSettling(),
         ]);
     }
 

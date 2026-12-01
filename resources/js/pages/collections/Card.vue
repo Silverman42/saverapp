@@ -56,6 +56,7 @@ const props = defineProps<{
     customer_id: string;
     can_renew: boolean;
     closure_pending: boolean;
+    settling: boolean;
 }>();
 defineOptions({
     layout: {
@@ -174,6 +175,12 @@ function saveAnnotation(): void {
         >
             All savings on this page were paid out. The page closes once its
             collections are reconciled; then a new page can start.
+        </p>
+
+        <p v-if="settling" role="status" class="bg-muted rounded-xl p-4 text-sm">
+            This page has ended, so a new page can start now. It closes on its
+            own once its savings reach the wallet and back-office checks are
+            cleared.
         </p>
 
         <Card>

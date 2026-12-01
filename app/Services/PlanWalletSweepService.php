@@ -109,6 +109,8 @@ class PlanWalletSweepService
             throw new SweepBlocked('savings_unavailable');
         }
         if ($available === 0) {
+            app(PlanPageClosureService::class)->handOff($plan, null, 'wallet_sweep:'.$sweep->id);
+
             return $this->settle($sweep, PlanWalletSweep::STATUS_POSTED, null);
         }
         try {

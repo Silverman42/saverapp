@@ -1200,6 +1200,22 @@ test('CAM-U01: a customer who is not offline only must give an email', function 
     $this->assertDatabaseCount('customer_profiles', 0);
 });
 
+test('Customer registration only accepts male or female gender', function (string $gender): void {
+    $rule = publishFeeRule();
+    $agent = createEligibleAgent();
+
+    $this->actingAs($agent)->post(route('customers.store'), [
+        'attempt_reference' => (string) Str::uuid(),
+        'fee_rule_version' => $rule->version,
+        'offline_only' => '1',
+        'name' => 'Gender Customer',
+        'phone' => '+2348011113333',
+        'gender' => $gender,
+    ])->assertSessionHasErrors('gender');
+
+    $this->assertDatabaseCount('customer_profiles', 0);
+})->with(['other', 'prefer_not_to_say']);
+
 test('CAM-U01: giving an offline-only customer app access saves the email and sends the first invitation', function (): void {
     Queue::fake();
     $rule = publishFeeRule();

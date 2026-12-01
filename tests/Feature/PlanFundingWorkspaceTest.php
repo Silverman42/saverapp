@@ -721,7 +721,7 @@ test('advance full funding completes once before the final date and repeated com
     $data['preview_fingerprint'] = $service->preview($agent, $customer, $data)['preview_fingerprint'];
     $receipt = $service->record($agent, $customer, $data);
     expect($plan->fresh()->status->value)->toBe('completed')
-        ->and($plan->fresh()->open_customer_profile_id)->toBe($customer->id)
+        ->and($plan->fresh()->open_customer_profile_id)->toBeNull()
         ->and($plan->lifecycleEvents()->where('event_type', 'completed')->count())->toBe(1)
         ->and(DB::table('fee_obligations')->count())->toBe(1)
         ->and(DB::table('fee_obligation_entries')->where('entry_type', 'assessment')->count())->toBe(1)

@@ -57,7 +57,7 @@ class ProfileManagementService
         }
 
         $this->rejectUnexpectedFields($input, $allowed);
-        $validated = $this->validateCustomerInput($input, $isCustomer, $isAgent);
+        $validated = $this->validateCustomerInput($input, $isCustomer, $isAgent, $profile->gender);
         $newPhotoPath = $photo ? $this->profilePhotoService->storePhoto($photo) : null;
         $oldPhotoPath = null;
 
@@ -334,15 +334,20 @@ class ProfileManagementService
         return $updated;
     }
 
-    /** @param array<string, mixed> $input
+    /**
+     * New gender choices are limited to Female and Male; a legacy value already on the profile is still accepted unchanged.
+     *
+     * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
-    protected function validateCustomerInput(array $input, bool $isCustomer, bool $isAgent = false): array
+    protected function validateCustomerInput(array $input, bool $isCustomer, bool $isAgent = false, ?Gender $currentGender = null): array
     {
+        $allowedGenders = array_filter([Gender::Female, Gender::Male, $currentGender]);
+
         $rules = [
             'version' => ['required', 'integer', 'min:1'],
             'address' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'gender' => ['sometimes', 'nullable', Rule::enum(Gender::class)],
+            'gender' => ['sometimes', 'nullable', Rule::enum(Gender::class)->only($allowedGenders)],
             'occupation' => ['sometimes', 'nullable', 'string', 'max:100'],
             'next_of_kin' => ['sometimes', 'nullable', 'array'],
             'next_of_kin.full_name' => ['nullable', 'string', 'max:150'],

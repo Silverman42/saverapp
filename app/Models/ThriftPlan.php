@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ThriftPlanStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -52,6 +53,29 @@ class ThriftPlan extends Model
     public function getRouteKeyName(): string
     {
         return 'plan_id';
+    }
+
+    /**
+     * A Completed page, or a page ended early into the wallet and waiting to close, that no longer holds the Customer's
+     * open-plan slot. The Agent can start the next page while the back-office settlement gates resolve and the page closes on its own.
+     */
+    public function isSettling(): bool
+    {
+        return $this->open_customer_profile_id === null
+            && ($this->status === ThriftPlanStatus::Completed
+                || ($this->status === ThriftPlanStatus::Paused && $this->closure_pending_at !== null));
+    }
+
+    /**
+     * @param  Builder<ThriftPlan>  $query
+     * @return Builder<ThriftPlan>
+     */
+    public function scopeSettling(Builder $query): Builder
+    {
+        return $query->whereNull('open_customer_profile_id')
+            ->where(fn (Builder $settling) => $settling->where('status', ThriftPlanStatus::Completed->value)
+                ->orWhere(fn (Builder $endedEarly) => $endedEarly->where('status', ThriftPlanStatus::Paused->value)
+                    ->whereNotNull('closure_pending_at')));
     }
 
     /** @return BelongsTo<CustomerProfile, $this> */

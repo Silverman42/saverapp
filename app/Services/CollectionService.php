@@ -30,6 +30,7 @@ use App\Models\ReversalRequest;
 use App\Models\ThriftPlan;
 use App\Models\User;
 use App\Support\FeePercentageCalculator;
+use App\Support\MoneyFormatter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -203,6 +204,13 @@ class CollectionService
                     $remaining -= $amount;
                 }
             }
+            if ($remaining > 0 && $requested === []) {
+                $needed = $savings - $remaining;
+                throw ValidationException::withMessages(['allocations' => [$needed === 0
+                    ? 'This plan is already fully funded. Start the next plan and record the payment there.'
+                    : 'This plan needs only '.MoneyFormatter::formatNaira($needed).' to finish. Record '.MoneyFormatter::formatNaira($needed)
+                        .' here, then start the next plan for the remaining '.MoneyFormatter::formatNaira($remaining).'.']]);
+            }
             if ($remaining !== 0 || ($requested !== [] && count($allocations) !== count($requested))) {
                 throw ValidationException::withMessages(['allocations' => ['Allocate every savings kobo to an eligible slot.']]);
             }
@@ -254,6 +262,20 @@ class CollectionService
             'backdated_plan_lookback' => $usesBackdatedPlanLookback,
             'preview_fingerprint' => $fingerprint,
         ];
+    }
+
+    /**
+     * Savings still needed to fund every active slot of the plan, so the receipt form can tell the Agent when a payment
+     * is more than the plan needs.
+     */
+    public function remainingCapacityKobo(ThriftPlan $plan): int
+    {
+        $slots = $plan->slots()->whereNotNull('active_ordinal')->get(['id', 'expected_amount_kobo']);
+        $funded = (int) DB::table('collection_allocations')
+            ->whereNotIn('collection_allocations.id', DB::table('collection_allocation_releases')->select('collection_allocation_id'))
+            ->whereIn('contribution_slot_id', $slots->pluck('id'))->sum('amount_kobo');
+
+        return max(0, (int) $slots->sum('expected_amount_kobo') - $funded);
     }
 
     /**
@@ -524,6 +546,7 @@ class CollectionService
                 'payload' => ['receipt_reference' => $receipt->receipt_reference], 'effective_at' => now(),
             ]);
             app(PlanWalletSweepService::class)->recordForCompletion($plan, $completion);
+            app(PlanPageClosureService::class)->handOff($plan, $actor, 'completed:'.$receipt->receipt_reference, attemptClose: false);
         }
         app(PlanFeeCorrectionService::class)->synchronize($plan, $actor, $receipt->attempt_reference);
         $obligation = $snapshot->obligation()->first();
