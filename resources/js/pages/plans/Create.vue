@@ -121,6 +121,7 @@ const props = defineProps<{
     today: string;
     attempt_reference: string;
     predecessor_plan_id: string | null;
+    carry_over_ngn?: string | null;
 }>();
 
 const form = useForm({
@@ -243,6 +244,7 @@ const requestPreview = (): void => {
         query.customer_visible_notes = form.customer_visible_notes;
     if (props.predecessor_plan_id)
         query.predecessor_plan_id = props.predecessor_plan_id;
+    if (props.carry_over_ngn) query.carry_over_ngn = props.carry_over_ngn;
     if (submittedBackdateReason() !== '')
         query.backdate_reason = submittedBackdateReason();
 
@@ -316,6 +318,7 @@ const submit = (): void => {
         assignment_version: props.preview?.customer.assignment_version ?? 0,
         business_version: props.preview?.business.version ?? 0,
         predecessor_plan_id: props.predecessor_plan_id ?? '',
+        ...(props.carry_over_ngn ? { carry_over_ngn: props.carry_over_ngn } : {}),
         backdate_reason: submittedBackdateReason(),
     })).post(storeCustomerPlan(props.customer.id).url, {
         preserveScroll: true,
@@ -331,6 +334,15 @@ const submit = (): void => {
             title="New thrift plan"
             :description="`Set up a daily savings plan for ${customer.name}.`"
         />
+
+        <p
+            v-if="carry_over_ngn"
+            role="status"
+            class="bg-muted rounded-xl p-4 text-sm"
+        >
+            The previous plan is complete. After you create this plan, you'll
+            record the remaining ₦{{ carry_over_ngn }} on it.
+        </p>
 
         <Alert v-if="customer.status !== 'active'" variant="destructive">
             <AlertCircle class="size-4" />

@@ -521,17 +521,6 @@ test('renewal rejects open and already linked predecessors at HTTP preview and c
             'customer_explanation' => 'Original agreement is retained in history.',
         ]);
     }
-    if ($state === 'completed') {
-        config()->set('collections.enabled', true);
-        FinancialPeriod::factory()->create(['month' => '2026-10-01']);
-        LedgerAccount::query()->where('currency', 'NGN')->update(['mapping_status' => 'mapped']);
-        $collections = app(CollectionService::class);
-        $collection = [...$this->lifecycleCollectionPayload($customer, $plan),
-            'savings_ngn' => (string) ($data['contribution_days'] * 2000).'.00'];
-        $collection['preview_fingerprint'] = $collections->preview($actor, $customer, $collection)['preview_fingerprint'];
-        $collections->record($actor, $customer, $collection);
-        expect($plan->fresh()->status->value)->toBe('completed');
-    }
     if ($state === 'already_linked') {
         $renewal = httpPlanConfirmed($customer, $actor, [...$data, 'predecessor_plan_id' => $plan->plan_id]);
         $successor = $service->create($actor, $customer, $renewal['attempt_reference'], $renewal)['plan'];
@@ -551,7 +540,7 @@ test('renewal rejects open and already linked predecessors at HTTP preview and c
         'predecessor_plan_id' => $plan->plan_id])->assertUnprocessable()->assertInvalid(['predecessor_plan_id']);
     expect(httpPlanOwnerRows())->toEqual($baseline);
 })->with(['Active predecessor' => 'active', 'Paused predecessor' => 'paused',
-    'Completed predecessor' => 'completed', 'Previously linked Cancelled predecessor' => 'already_linked']);
+    'Previously linked Cancelled predecessor' => 'already_linked']);
 
 test('Customer status changes invalidate reviewed creation renewal and amendment without plan or financial effects', function (string $status, string $operation): void {
     [$admin, $customer, $agent] = $this->createLifecycleFixture();

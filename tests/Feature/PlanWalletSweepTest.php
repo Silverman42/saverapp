@@ -152,12 +152,9 @@ function nextPageTerms(CustomerProfile $customer, ThriftPlan $predecessor, ?stri
         'predecessor_plan_id' => $predecessorPlanId];
 }
 
-test('a swept plan releases its open-plan slot so the Agent can renew it before back-office checks clear', function (): void {
+test('completing a plan releases its open-plan slot so the Agent can renew it straight away', function (): void {
     [$agent, $customer, $plan] = completeWalletPlan();
 
-    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
-
-    $plan->refresh();
     expect($plan->status)->toBe(ThriftPlanStatus::Completed)
         ->and($plan->open_customer_profile_id)->toBeNull()
         ->and($plan->isSettling())->toBeTrue()
@@ -167,10 +164,13 @@ test('a swept plan releases its open-plan slot so the Agent can renew it before 
     $terms = nextPageTerms($customer, $plan, $plan->plan_id);
     $terms['preview_fingerprint'] = $plans->preview($agent, $customer->fresh(), $terms)['preview_fingerprint'];
     $next = $plans->create($agent, $customer->fresh(), (string) Str::uuid(), $terms)['plan'];
+    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
 
     expect($next->predecessor_plan_id)->toBe($plan->id)
         ->and($next->open_customer_profile_id)->toBe($customer->id)
-        ->and($plan->fresh()->status)->toBe(ThriftPlanStatus::Completed);
+        ->and($plan->fresh()->status)->toBe(ThriftPlanStatus::Completed)
+        ->and(app(WalletBalanceService::class)->position($customer)['liability_kobo'])->toBe(200000)
+        ->and($plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->count())->toBe(1);
 });
 
 test('a settling plan closes on its own once its batch is reconciled', function (): void {
@@ -187,21 +187,53 @@ test('a settling plan closes on its own once its batch is reconciled', function 
         ->and($plan->lifecycleEvents()->where('event_type', 'closed')->count())->toBe(1);
 });
 
-test('a manual end-of-cycle transfer hands the plan off the same way', function (): void {
-    [$agent, $customer, $plan] = completeWalletPlan();
+test('a plan that is still collecting cannot be renewed', function (): void {
+    [$agent, $customer, , $plan] = collectionFixture(2);
 
-    transferToWallet($agent, $customer, $plan, 'end_of_cycle', '2000.00');
-
-    expect($plan->fresh()->isSettling())->toBeTrue();
+    expect(fn () => app(ThriftPlanService::class)->preview($agent, $customer->fresh(), nextPageTerms($customer, $plan, $plan->plan_id)))
+        ->toThrow(ValidationException::class);
 });
 
-test('a completed plan whose savings are still on it cannot be renewed', function (): void {
-    [$agent, $customer, $plan] = completeWalletPlan();
+test('a payment larger than the plan needs is refused with the amount to record now and the amount left over', function (): void {
+    [$agent, $customer, $assignment, $plan, $today] = collectionFixture(1);
+
+    $preview = fn () => app(CollectionService::class)->preview($agent, $customer, collectionPayload($customer, $assignment, $plan, $today, '3000.00'));
+
+    expect($preview)->toThrow(ValidationException::class,
+        'This plan needs only ₦2,000.00 to finish. Record ₦2,000.00 here, then start the next plan for the remaining ₦1,000.00.');
+});
+
+test('recording just enough with a carry-over leads the Agent to the next plan and then to record the remainder on it', function (): void {
+    [$agent, $customer, $assignment, $plan, $today] = collectionFixture(1);
+    $this->actingAs($agent)->get(route('customers.collections.create', $customer->customer_id))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('plans.0.remaining_kobo', 200000));
+    $payload = collectionPayload($customer, $assignment, $plan, $today, '2000.00');
+    $payload['preview_fingerprint'] = $this->postJson(route('customers.collections.preview', $customer->customer_id), $payload)
+        ->assertOk()->json('preview_fingerprint');
+
+    $this->post(route('customers.collections.store', $customer->customer_id), [...$payload, 'carry_over_ngn' => '1000.00'])
+        ->assertRedirect(route('customers.plans.create', [$customer->customer_id, 'predecessor_plan_id' => $plan->plan_id, 'carry_over_ngn' => '1000.00']));
 
     $terms = nextPageTerms($customer, $plan, $plan->plan_id);
+    $terms['preview_fingerprint'] = app(ThriftPlanService::class)->preview($agent, $customer->fresh(), $terms)['preview_fingerprint'];
+    $this->post(route('customers.plans.store', $customer->customer_id), [...$terms, 'attempt_reference' => (string) Str::uuid(), 'carry_over_ngn' => '1000.00'])
+        ->assertSessionHasNoErrors();
+    $next = ThriftPlan::query()->where('predecessor_plan_id', $plan->id)->sole();
 
-    expect(fn () => app(ThriftPlanService::class)->preview($agent, $customer->fresh(), $terms))
-        ->toThrow(ValidationException::class);
+    $this->get(route('customers.collections.create', [$customer->customer_id, 'plan_id' => $next->plan_id, 'savings_ngn' => '1000.00']))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('prefill', ['plan_id' => $next->plan_id, 'savings_ngn' => '1000.00'])
+            ->where('plans.0.id', $next->plan_id));
+});
+
+test('without a carry-over a completing receipt opens the receipt as before', function (): void {
+    [$agent, $customer, $assignment, $plan, $today] = collectionFixture(1);
+    $payload = collectionPayload($customer, $assignment, $plan, $today, '2000.00');
+    $payload['preview_fingerprint'] = $this->actingAs($agent)->postJson(route('customers.collections.preview', $customer->customer_id), $payload)
+        ->assertOk()->json('preview_fingerprint');
+
+    $this->post(route('customers.collections.store', $customer->customer_id), $payload)
+        ->assertRedirect(route('collections.show', CollectionReceipt::query()->sole()));
 });
 
 test('the plan page tells staff the plan is settling and lists the remaining checks', function (): void {

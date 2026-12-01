@@ -18,8 +18,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * A full withdrawal before completion pauses the page and closes it. When a gate blocks (for example an unreconciled batch),
  * the page stays Paused with closure_pending_at set and closeDue() retries it later.
  *
- * A Completed page whose savings moved to the wallet is handed off: it releases the Customer's open-plan slot at once, so the
- * Agent can start the next page, and stays Completed (settling) until the same settlement gates pass and closeDue() closes it.
+ * A Completed page is handed off as soon as it completes: it releases the Customer's open-plan slot, so the Agent can start
+ * the next page, and stays Completed (settling) until its savings leave it, the same settlement gates pass and closeDue() closes it.
  * No gate is skipped; only the Agent stops waiting for them.
  */
 class PlanPageClosureService
@@ -50,16 +50,19 @@ class PlanPageClosureService
     }
 
     /**
-     * Release a Completed page's open-plan slot once its savings are in the wallet, then close it if every gate already passes.
-     * Runs inside the caller's financial transaction with the page locked.
+     * Release a Completed page's open-plan slot so the next page can start, then close it if every gate already passes.
+     * Completion hands off at once (its savings still have to reach the wallet, so it does not try to close); a later
+     * wallet transfer calls this again to try closing. Runs inside the caller's financial transaction with the page locked.
      */
-    public function handOff(ThriftPlan $plan, ?User $actor, string $source): void
+    public function handOff(ThriftPlan $plan, ?User $actor, string $source, bool $attemptClose = true): void
     {
         if ($plan->status !== ThriftPlanStatus::Completed) {
             return;
         }
         if ($plan->open_customer_profile_id === null) {
-            $this->attemptClose($plan, $actor, $source);
+            if ($attemptClose) {
+                $this->attemptClose($plan, $actor, $source);
+            }
 
             return;
         }
@@ -67,13 +70,15 @@ class PlanPageClosureService
         $event = PlanLifecycleEvent::create(['thrift_plan_id' => $plan->id, 'event_type' => 'settlement_handed_off',
             'from_status' => $plan->status, 'to_status' => $plan->status, 'actor_user_id' => $actor?->id,
             'assignment_version' => $plan->customerProfile->currentAssignment?->version, 'plan_version' => $plan->version,
-            'reason' => 'Completed page savings moved to the wallet.',
-            'customer_explanation' => 'Your savings from this page are in your wallet. A new page can start now.',
+            'reason' => 'Completed page released the Customer\'s open-plan slot for settlement.',
+            'customer_explanation' => 'This page is complete. A new page can start now.',
             'payload' => ['source' => $source], 'effective_at' => now()]);
         AuditEvent::record('thrift_plan.settlement_handed_off', ThriftPlan::class, $plan->id, $plan->plan_id,
             ['customer_profile_id' => $plan->customer_profile_id, 'lifecycle_event_id' => $event->id, 'version' => $plan->version],
             $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
-        $this->attemptClose($plan, $actor, $source);
+        if ($attemptClose) {
+            $this->attemptClose($plan, $actor, $source);
+        }
     }
 
     /**

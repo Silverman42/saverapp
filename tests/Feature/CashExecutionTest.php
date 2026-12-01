@@ -488,7 +488,7 @@ test('a real open cycle retains capacity after its final date and full acknowled
         ->and($position['cycle_reservations_kobo'])->toBe(0)
         ->and($plan->fresh()->status->value)->toBe($state === 'completed' ? 'completed' : 'paused')
         ->and($plan->fresh()->closure_pending_at !== null)->toBe($state !== 'completed')
-        ->and($plan->fresh()->open_customer_profile_id)->toBe($customer->id);
+        ->and($plan->fresh()->open_customer_profile_id)->toBe($state === 'completed' ? null : $customer->id);
     $baseline = [];
     foreach (['thrift_plans', 'plan_terms_revisions', 'contribution_slots', 'fee_snapshots', 'plan_operation_attempts',
         'plan_lifecycle_events', 'fee_obligations', 'fee_obligation_entries', 'ledger_posting_groups', 'ledger_entries', 'withdrawal_requests', 'withdrawal_reservations'] as $table) {
@@ -525,11 +525,13 @@ test('a real open cycle retains capacity after its final date and full acknowled
             ->and($movements->get('effective_withdrawal_cash_paid')['value'])->toBe($grossKobo - $feeKobo)
             ->and($movements->get('other_deductions')['value'])->toBe(0);
     }
-    $this->actingAs($agent)->getJson(route('customers.plans.create', ['customer' => $customer->customer_id, 'preview' => 1,
-        ...array_intersect_key($candidate, array_flip(['name', 'amount_ngn', 'start_date', 'contribution_days', 'customer_visible_notes', 'fee_rule_id']))]))
-        ->assertUnprocessable()->assertInvalid(['customer']);
-    $this->postJson(route('customers.plans.store', $customer->customer_id), [...$candidate, 'attempt_reference' => (string) Str::uuid()])
-        ->assertUnprocessable()->assertInvalid(['customer']);
+    if ($state !== 'completed') {
+        $this->actingAs($agent)->getJson(route('customers.plans.create', ['customer' => $customer->customer_id, 'preview' => 1,
+            ...array_intersect_key($candidate, array_flip(['name', 'amount_ngn', 'start_date', 'contribution_days', 'customer_visible_notes', 'fee_rule_id']))]))
+            ->assertUnprocessable()->assertInvalid(['customer']);
+        $this->postJson(route('customers.plans.store', $customer->customer_id), [...$candidate, 'attempt_reference' => (string) Str::uuid()])
+            ->assertUnprocessable()->assertInvalid(['customer']);
+    }
     foreach ($baseline as $table => $rows) {
         expect(DB::table($table)->orderBy('id')->get()->all())->toEqual($rows);
     }

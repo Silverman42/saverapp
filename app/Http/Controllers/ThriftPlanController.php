@@ -171,7 +171,7 @@ class ThriftPlanController extends Controller
         Gate::authorize('managePlan', $customerProfile);
         $this->rejectUnsupportedQuery($request, [
             'preview', 'name', 'amount_ngn', 'start_date', 'contribution_days',
-            'customer_visible_notes', 'fee_rule_id', 'predecessor_plan_id', 'backdate_reason',
+            'customer_visible_notes', 'fee_rule_id', 'predecessor_plan_id', 'backdate_reason', 'carry_over_ngn',
         ]);
 
         $business = BusinessProfile::current();
@@ -240,6 +240,7 @@ class ThriftPlanController extends Controller
             'today' => $today,
             'attempt_reference' => (string) Str::uuid(),
             'predecessor_plan_id' => $predecessorId,
+            'carry_over_ngn' => $request->validate(['carry_over_ngn' => ['nullable', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?\z/']])['carry_over_ngn'] ?? null,
         ]);
     }
 
@@ -258,8 +259,15 @@ class ThriftPlanController extends Controller
         Gate::authorize('managePlan', $customerProfile);
 
         $data = $request->validated();
+        $carryOver = $data['carry_over_ngn'] ?? null;
+        unset($data['carry_over_ngn']);
         $result = $planService->create($actor, $customerProfile, $data['attempt_reference'], $data);
         Toast::success('Plan created', $result['replayed'] ? 'Existing plan creation resolved.' : 'Daily thrift plan created.');
+
+        if ($carryOver !== null && $result['plan']->status === ThriftPlanStatus::Active
+            && Gate::allows('recordCollection', $customerProfile)) {
+            return to_route('customers.collections.create', [$customer, 'plan_id' => $result['plan']->plan_id, 'savings_ngn' => $carryOver]);
+        }
 
         return to_route('plans.show', $result['plan']->plan_id);
     }

@@ -1632,7 +1632,7 @@ test('posted payout return blocks ready cycle closure while its owner dispositio
         ]))->toThrow(ConflictHttpException::class);
     }
     expect($plan->fresh()->status)->toBe(ThriftPlanStatus::Completed);
-    expect($plan->fresh()->open_customer_profile_id)->toBe($customer->id);
+    expect($plan->fresh()->open_customer_profile_id)->toBeNull();
     foreach ($before as $table => $rows) {
         expect(DB::table($table)->orderBy('id')->get()->all())->toEqual($rows);
     }
