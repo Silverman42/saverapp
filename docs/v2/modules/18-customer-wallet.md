@@ -139,7 +139,7 @@ When the wallet account is unmapped, unbalanced, or disagrees with the posting s
     - posts **Dr plan savings liability G / Cr wallet liability P / Cr fee income F / Cr other deduction D**;
     - settles the fee obligation;
     - sets the record to Posted;
-    - runs the existing full-withdrawal closure path (`early_termination_prepared` → Paused → settlement gates → Closed, or `closure_pending_at` with retry), exactly as for a posted Full withdrawal today;
+    - runs the existing full-withdrawal closure path (`early_termination_prepared` → Paused → settlement gates → Closed, or `closure_pending_at` with retry), exactly as for a posted Full withdrawal today. When a gate blocks, a Full transfer to the wallet also releases the Customer's open-plan slot (`settlement_handed_off`), so the Agent can start the next plan while the page settles and closes on its own. A Full withdrawal paid out by bank or cash keeps the slot until it closes, because that money is still in transit _(revised 1 December 2026)_;
     - writes audit and notification outbox records.
 4. No Admin review is required, because no money leaves the business and the fee is fixed by the agreed snapshot. _(Confirmed by the product owner, 19 November 2026.)_
 

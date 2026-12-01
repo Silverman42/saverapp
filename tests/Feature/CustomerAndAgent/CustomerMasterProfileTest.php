@@ -4,6 +4,7 @@ use App\Enums\AccountState;
 use App\Enums\AdminPermission;
 use App\Enums\CustomerAssignmentStatus;
 use App\Enums\FeeRuleModel;
+use App\Enums\Gender;
 use App\Enums\UserType;
 use App\Models\AgentProfile;
 use App\Models\AuditEvent;
@@ -254,4 +255,34 @@ test('the customer profile page shows the master account and its slave accounts'
             ->where('customer.linked_accounts.master.id', $master->customer_id)
             ->has('customer.linked_accounts.slaves', 0)
         );
+});
+
+test('editing a customer only accepts male or female as a new gender', function (): void {
+    $agent = masterProfileAgent();
+    $customer = masterProfileCustomerFor($agent);
+    $customer->forceFill(['gender' => Gender::Male])->save();
+
+    $this->actingAs($agent)
+        ->patch(route('customers.update', $customer->customer_id), ['version' => $customer->version, 'gender' => 'other'])
+        ->assertSessionHasErrors('gender');
+    expect($customer->refresh()->gender)->toBe(Gender::Male);
+
+    $this->actingAs($agent)
+        ->patch(route('customers.update', $customer->customer_id), ['version' => $customer->version, 'gender' => 'female'])
+        ->assertSessionHasNoErrors();
+    expect($customer->refresh()->gender)->toBe(Gender::Female);
+});
+
+test('a customer with a legacy gender can still be edited without changing it', function (): void {
+    $agent = masterProfileAgent();
+    $customer = masterProfileCustomerFor($agent);
+    $customer->forceFill(['gender' => Gender::PreferNotToSay])->save();
+
+    $this->actingAs($agent)
+        ->patch(route('customers.update', $customer->customer_id), ['version' => $customer->version, 'gender' => 'prefer_not_to_say', 'address' => '9 New Road'])
+        ->assertSessionHasNoErrors();
+
+    expect($customer->refresh())
+        ->gender->toBe(Gender::PreferNotToSay)
+        ->address->toBe('9 New Road');
 });

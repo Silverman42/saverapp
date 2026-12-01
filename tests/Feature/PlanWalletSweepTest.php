@@ -260,3 +260,40 @@ test('a settling plan reopened by a correction cannot resume while the next plan
     $this->actingAs($agent)->get(route('plans.show', $plan->plan_id))->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page->where('actions.can_resume', false));
 });
+
+test('ending a plan early into the wallet releases its slot so the Agent can renew it while the batch is unreconciled', function (): void {
+    [$agent, $customer, , $plan] = walletFixture();
+
+    transferToWallet($agent, $customer, $plan, 'full', '1000.00');
+
+    $plan->refresh();
+    expect($plan->status)->toBe(ThriftPlanStatus::Paused)
+        ->and($plan->closure_pending_at)->not->toBeNull()
+        ->and($plan->open_customer_profile_id)->toBeNull()
+        ->and($plan->isSettling())->toBeTrue()
+        ->and($plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->count())->toBe(1);
+
+    $plans = app(ThriftPlanService::class);
+    $terms = nextPageTerms($customer, $plan, $plan->plan_id);
+    $terms['preview_fingerprint'] = $plans->preview($agent, $customer->fresh(), $terms)['preview_fingerprint'];
+    $next = $plans->create($agent, $customer->fresh(), (string) Str::uuid(), $terms)['plan'];
+
+    expect($next->predecessor_plan_id)->toBe($plan->id)
+        ->and($next->open_customer_profile_id)->toBe($customer->id)
+        ->and($plan->fresh()->status)->toBe(ThriftPlanStatus::Paused);
+    $this->artisan('plans:close-pending')->expectsOutputToContain('Closed 0 pending pages.')->assertSuccessful();
+    expect($plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->count())->toBe(1);
+});
+
+test('the pending-closure retry releases the slot of a plan already ended early into the wallet', function (): void {
+    [$agent, $customer, , $plan] = walletFixture();
+    transferToWallet($agent, $customer, $plan, 'full', '1000.00');
+    $plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->delete();
+    $plan->refresh()->update(['open_customer_profile_id' => $customer->id]);
+    expect($plan->fresh()->open_customer_profile_id)->toBe($customer->id);
+
+    $this->artisan('plans:close-pending')->expectsOutputToContain('Closed 0 pending pages.')->assertSuccessful();
+
+    expect($plan->fresh()->open_customer_profile_id)->toBeNull()
+        ->and($plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->count())->toBe(1);
+});

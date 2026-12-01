@@ -518,8 +518,8 @@ const statusVariant = (
             role="status"
             class="bg-muted rounded-xl p-4 text-sm"
         >
-            This page is complete, so a new page can start now. Its savings move
-            to the Customer's wallet, and the page closes on its own once the
+            This page has ended, so a new page can start now. Its savings go to
+            the Customer's wallet, and the page closes on its own once the
             back-office checks below are cleared; no action is needed from the
             Agent.
         </p>

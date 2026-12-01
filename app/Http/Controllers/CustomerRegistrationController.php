@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Gender;
 use App\Models\CreationAttempt;
 use App\Models\CustomerProfile;
 use App\Services\CustomerRegistrationService;
@@ -13,6 +14,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -98,7 +100,7 @@ class CustomerRegistrationController extends Controller
             'registration_fee_amount_paid' => ['nullable', 'required_if:registration_fee_payment,part', 'string', 'max:20'],
             'phone' => ['required', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:500'],
-            'gender' => ['nullable', 'string', 'in:female,male,other,prefer_not_to_say'],
+            'gender' => ['nullable', 'string', Rule::enum(Gender::class)->only([Gender::Female, Gender::Male])],
             'occupation' => ['nullable', 'string', 'max:100'],
             'internal_reference' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:2000'],

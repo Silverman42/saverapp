@@ -90,6 +90,14 @@ const form = useForm({
     remove_photo: false,
     version: props.customer.version,
 });
+const legacyGenderLabels: Record<string, string> = {
+    other: 'Other',
+    prefer_not_to_say: 'Prefer not to say',
+};
+const legacyGender =
+    props.customer.gender && props.customer.gender in legacyGenderLabels
+        ? props.customer.gender
+        : null;
 const genderSelection = computed({
     get: () => form.gender || '__none',
     set: (value: string) => {
@@ -287,9 +295,12 @@ defineOptions({
                                 >
                                 <SelectItem value="female">Female</SelectItem>
                                 <SelectItem value="male">Male</SelectItem>
-                                <SelectItem value="other">Other</SelectItem>
-                                <SelectItem value="prefer_not_to_say"
-                                    >Prefer not to say</SelectItem
+                                <SelectItem
+                                    v-if="legacyGender"
+                                    :value="legacyGender"
+                                    >{{
+                                        legacyGenderLabels[legacyGender]
+                                    }}</SelectItem
                                 >
                             </SelectContent></Select
                         >

@@ -16,7 +16,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * Closes a page (cycle) once its savings have left it, so the Customer's next page can start.
  *
  * A full withdrawal before completion pauses the page and closes it. When a gate blocks (for example an unreconciled batch),
- * the page stays Paused with closure_pending_at set and closeDue() retries it later.
+ * the page stays Paused with closure_pending_at set and closeDue() retries it later. If that withdrawal moved the savings to the
+ * wallet, the page also releases the Customer's open-plan slot (settling), because no money is left on it for the next page to wait on.
  *
  * A Completed page is handed off as soon as it completes: it releases the Customer's open-plan slot, so the Agent can start
  * the next page, and stays Completed (settling) until its savings leave it, the same settlement gates pass and closeDue() closes it.
@@ -59,23 +60,10 @@ class PlanPageClosureService
         if ($plan->status !== ThriftPlanStatus::Completed) {
             return;
         }
-        if ($plan->open_customer_profile_id === null) {
-            if ($attemptClose) {
-                $this->attemptClose($plan, $actor, $source);
-            }
-
-            return;
+        if ($plan->open_customer_profile_id !== null) {
+            $this->releaseSlot($plan, $actor, $source, 'Completed page released the Customer\'s open-plan slot for settlement.',
+                'This page is complete. A new page can start now.');
         }
-        $plan->update(['open_customer_profile_id' => null, 'version' => $plan->version + 1]);
-        $event = PlanLifecycleEvent::create(['thrift_plan_id' => $plan->id, 'event_type' => 'settlement_handed_off',
-            'from_status' => $plan->status, 'to_status' => $plan->status, 'actor_user_id' => $actor?->id,
-            'assignment_version' => $plan->customerProfile->currentAssignment?->version, 'plan_version' => $plan->version,
-            'reason' => 'Completed page released the Customer\'s open-plan slot for settlement.',
-            'customer_explanation' => 'This page is complete. A new page can start now.',
-            'payload' => ['source' => $source], 'effective_at' => now()]);
-        AuditEvent::record('thrift_plan.settlement_handed_off', ThriftPlan::class, $plan->id, $plan->plan_id,
-            ['customer_profile_id' => $plan->customer_profile_id, 'lifecycle_event_id' => $event->id, 'version' => $plan->version],
-            $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
         if ($attemptClose) {
             $this->attemptClose($plan, $actor, $source);
         }
@@ -94,7 +82,7 @@ class PlanPageClosureService
         $closed = 0;
         $ids = ThriftPlan::query()->whereNotNull('closure_pending_at')->where('status', ThriftPlanStatus::Paused->value)
             ->orderBy('closure_pending_at')->limit($limit)->pluck('id');
-        $ids = $ids->merge(ThriftPlan::query()->settling()->orderBy('updated_at')->limit($limit)->pluck('id'));
+        $ids = $ids->merge(ThriftPlan::query()->settling()->orderBy('updated_at')->limit($limit)->pluck('id'))->unique();
         foreach ($ids as $id) {
             try {
                 $closed += app(PlatformGuard::class)->transaction('financial', fn (): int => $this->closeIfPending($id) ? 1 : 0, attempts: 3);
@@ -162,6 +150,10 @@ class PlanPageClosureService
                     ['customer_profile_id' => $plan->customer_profile_id, 'version' => $plan->version],
                     $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
             }
+            if ($this->endedEarlyIntoWallet($plan)) {
+                $this->releaseSlot($plan, $actor, $source, 'Page ended early into the wallet and released the Customer\'s open-plan slot for settlement.',
+                    'This page has ended. A new page can start now.');
+            }
 
             return false;
         }
@@ -183,5 +175,34 @@ class PlanPageClosureService
             $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
 
         return true;
+    }
+
+    /**
+     * Free the Customer's open-plan slot while the page keeps its status, so the next page can start during settlement.
+     */
+    private function releaseSlot(ThriftPlan $plan, ?User $actor, string $source, string $reason, string $customerExplanation): void
+    {
+        $plan->update(['open_customer_profile_id' => null, 'version' => $plan->version + 1]);
+        $event = PlanLifecycleEvent::create(['thrift_plan_id' => $plan->id, 'event_type' => 'settlement_handed_off',
+            'from_status' => $plan->status, 'to_status' => $plan->status, 'actor_user_id' => $actor?->id,
+            'assignment_version' => $plan->customerProfile->currentAssignment?->version, 'plan_version' => $plan->version,
+            'reason' => $reason, 'customer_explanation' => $customerExplanation,
+            'payload' => ['source' => $source], 'effective_at' => now()]);
+        AuditEvent::record('thrift_plan.settlement_handed_off', ThriftPlan::class, $plan->id, $plan->plan_id,
+            ['customer_profile_id' => $plan->customer_profile_id, 'lifecycle_event_id' => $event->id, 'version' => $plan->version],
+            $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
+    }
+
+    /**
+     * A blocked early-ended page still holding the slot whose posted Full withdrawal moved its savings to the wallet. Bank and
+     * cash payouts keep the slot, because their money is still in transit and may come back to the page.
+     */
+    private function endedEarlyIntoWallet(ThriftPlan $plan): bool
+    {
+        return $plan->status === ThriftPlanStatus::Paused
+            && $plan->closure_pending_at !== null
+            && $plan->open_customer_profile_id !== null
+            && WithdrawalRequest::query()->where('thrift_plan_id', $plan->id)->where('type', 'full')
+                ->where('state', 'posted')->where('method', 'wallet')->exists();
     }
 }

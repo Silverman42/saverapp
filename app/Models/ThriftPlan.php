@@ -56,12 +56,14 @@ class ThriftPlan extends Model
     }
 
     /**
-     * A Completed page whose savings moved to the wallet. It no longer holds the Customer's open-plan slot, so the
-     * Agent can start the next page while the back-office settlement gates resolve and the page closes on its own.
+     * A Completed page, or a page ended early into the wallet and waiting to close, that no longer holds the Customer's
+     * open-plan slot. The Agent can start the next page while the back-office settlement gates resolve and the page closes on its own.
      */
     public function isSettling(): bool
     {
-        return $this->status === ThriftPlanStatus::Completed && $this->open_customer_profile_id === null;
+        return $this->open_customer_profile_id === null
+            && ($this->status === ThriftPlanStatus::Completed
+                || ($this->status === ThriftPlanStatus::Paused && $this->closure_pending_at !== null));
     }
 
     /**
@@ -70,7 +72,10 @@ class ThriftPlan extends Model
      */
     public function scopeSettling(Builder $query): Builder
     {
-        return $query->where('status', ThriftPlanStatus::Completed->value)->whereNull('open_customer_profile_id');
+        return $query->whereNull('open_customer_profile_id')
+            ->where(fn (Builder $settling) => $settling->where('status', ThriftPlanStatus::Completed->value)
+                ->orWhere(fn (Builder $endedEarly) => $endedEarly->where('status', ThriftPlanStatus::Paused->value)
+                    ->whereNotNull('closure_pending_at')));
     }
 
     /** @return BelongsTo<CustomerProfile, $this> */

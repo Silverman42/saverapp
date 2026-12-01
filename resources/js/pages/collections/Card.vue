@@ -178,7 +178,7 @@ function saveAnnotation(): void {
         </p>
 
         <p v-if="settling" role="status" class="bg-muted rounded-xl p-4 text-sm">
-            This page is complete, so a new page can start now. It closes on its
+            This page has ended, so a new page can start now. It closes on its
             own once its savings reach the wallet and back-office checks are
             cleared.
         </p>
