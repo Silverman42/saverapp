@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ThriftPlanStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -52,6 +53,24 @@ class ThriftPlan extends Model
     public function getRouteKeyName(): string
     {
         return 'plan_id';
+    }
+
+    /**
+     * A Completed page whose savings moved to the wallet. It no longer holds the Customer's open-plan slot, so the
+     * Agent can start the next page while the back-office settlement gates resolve and the page closes on its own.
+     */
+    public function isSettling(): bool
+    {
+        return $this->status === ThriftPlanStatus::Completed && $this->open_customer_profile_id === null;
+    }
+
+    /**
+     * @param  Builder<ThriftPlan>  $query
+     * @return Builder<ThriftPlan>
+     */
+    public function scopeSettling(Builder $query): Builder
+    {
+        return $query->where('status', ThriftPlanStatus::Completed->value)->whereNull('open_customer_profile_id');
     }
 
     /** @return BelongsTo<CustomerProfile, $this> */

@@ -227,11 +227,12 @@ class CollectionController extends Controller
                 && $plan->customerProfile->operational_status->value === 'active'
                 && Gate::forUser($request->user())->allows('recordCollection', $plan->customerProfile),
             'customer_id' => $plan->customerProfile->customer_id,
-            'can_renew' => in_array($plan->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true)
+            'can_renew' => (in_array($plan->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true) || $plan->isSettling())
                 && ! $plan->successor()->exists()
                 && $plan->customerProfile->operational_status->value === 'active'
                 && Gate::forUser($request->user())->allows('managePlan', $plan->customerProfile),
             'closure_pending' => $plan->closure_pending_at !== null,
+            'settling' => $plan->isSettling(),
         ]);
     }
 

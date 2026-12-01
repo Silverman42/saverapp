@@ -308,11 +308,13 @@ class ThriftPlanController extends Controller
                 'can_edit' => $canManage && in_array($record->status, [ThriftPlanStatus::Active, ThriftPlanStatus::Paused], true),
                 'can_pause' => $canManage && $record->status === ThriftPlanStatus::Active,
                 'can_resume' => $canManage && $record->status === ThriftPlanStatus::Paused && $record->closure_pending_at === null
+                    && app(ThriftPlanService::class)->canReclaimOpenSlot($record)
                     && $record->customerProfile->operational_status->value === 'active',
                 'can_cancel' => $canCancel,
-                'can_renew' => $canManage && in_array($record->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true) && ! $hasSuccessor
+                'can_renew' => $canManage && (in_array($record->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true) || $record->isSettling()) && ! $hasSuccessor
                     && $record->customerProfile->operational_status->value === 'active',
                 'closure_pending' => $record->closure_pending_at !== null,
+                'settling' => $record->isSettling(),
             ],
             'closure_blockers' => $closureBlockers->read($viewer, $record),
             'attempt_reference' => (string) Str::uuid(),

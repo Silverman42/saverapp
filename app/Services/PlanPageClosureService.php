@@ -13,11 +13,14 @@ use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Closes a page (cycle) that a full withdrawal emptied before it was complete, so the Customer's next page starts fresh
- * with its own service charge. Partial withdrawals and Completed pages keep their normal lifecycle.
+ * Closes a page (cycle) once its savings have left it, so the Customer's next page can start.
  *
- * Closure uses the same settlement gates as a staff closure. When a gate blocks (for example an unreconciled batch),
+ * A full withdrawal before completion pauses the page and closes it. When a gate blocks (for example an unreconciled batch),
  * the page stays Paused with closure_pending_at set and closeDue() retries it later.
+ *
+ * A Completed page whose savings moved to the wallet is handed off: it releases the Customer's open-plan slot at once, so the
+ * Agent can start the next page, and stays Completed (settling) until the same settlement gates pass and closeDue() closes it.
+ * No gate is skipped; only the Agent stops waiting for them.
  */
 class PlanPageClosureService
 {
@@ -26,7 +29,16 @@ class PlanPageClosureService
      */
     public function afterWithdrawalPosted(WithdrawalRequest $withdrawal, ?User $actor): void
     {
-        if ($withdrawal->isWalletSource() || $withdrawal->type !== 'full' || $withdrawal->state !== 'posted') {
+        if ($withdrawal->isWalletSource() || $withdrawal->state !== 'posted') {
+            return;
+        }
+        if ($withdrawal->type === 'end_of_cycle' && $withdrawal->method === 'wallet') {
+            $plan = ThriftPlan::query()->whereKey($withdrawal->thrift_plan_id)->lockForUpdate()->firstOrFail();
+            $this->handOff($plan, $actor, 'end_of_cycle_transfer:'.$withdrawal->withdrawal_id);
+
+            return;
+        }
+        if ($withdrawal->type !== 'full') {
             return;
         }
         $plan = ThriftPlan::query()->whereKey($withdrawal->thrift_plan_id)->lockForUpdate()->firstOrFail();
@@ -38,7 +50,34 @@ class PlanPageClosureService
     }
 
     /**
-     * Retry pages whose closure was blocked by a settlement gate. Returns the number closed.
+     * Release a Completed page's open-plan slot once its savings are in the wallet, then close it if every gate already passes.
+     * Runs inside the caller's financial transaction with the page locked.
+     */
+    public function handOff(ThriftPlan $plan, ?User $actor, string $source): void
+    {
+        if ($plan->status !== ThriftPlanStatus::Completed) {
+            return;
+        }
+        if ($plan->open_customer_profile_id === null) {
+            $this->attemptClose($plan, $actor, $source);
+
+            return;
+        }
+        $plan->update(['open_customer_profile_id' => null, 'version' => $plan->version + 1]);
+        $event = PlanLifecycleEvent::create(['thrift_plan_id' => $plan->id, 'event_type' => 'settlement_handed_off',
+            'from_status' => $plan->status, 'to_status' => $plan->status, 'actor_user_id' => $actor?->id,
+            'assignment_version' => $plan->customerProfile->currentAssignment?->version, 'plan_version' => $plan->version,
+            'reason' => 'Completed page savings moved to the wallet.',
+            'customer_explanation' => 'Your savings from this page are in your wallet. A new page can start now.',
+            'payload' => ['source' => $source], 'effective_at' => now()]);
+        AuditEvent::record('thrift_plan.settlement_handed_off', ThriftPlan::class, $plan->id, $plan->plan_id,
+            ['customer_profile_id' => $plan->customer_profile_id, 'lifecycle_event_id' => $event->id, 'version' => $plan->version],
+            $actor, context: ['executor' => self::class, 'correlation_reference' => $source]);
+        $this->attemptClose($plan, $actor, $source);
+    }
+
+    /**
+     * Retry pages whose closure was blocked by a settlement gate, including settling Completed pages. Returns the number closed.
      */
     public function closeDue(int $limit = 100): int
     {
@@ -50,6 +89,7 @@ class PlanPageClosureService
         $closed = 0;
         $ids = ThriftPlan::query()->whereNotNull('closure_pending_at')->where('status', ThriftPlanStatus::Paused->value)
             ->orderBy('closure_pending_at')->limit($limit)->pluck('id');
+        $ids = $ids->merge(ThriftPlan::query()->settling()->orderBy('updated_at')->limit($limit)->pluck('id'));
         foreach ($ids as $id) {
             try {
                 $closed += app(PlatformGuard::class)->transaction('financial', fn (): int => $this->closeIfPending($id) ? 1 : 0, attempts: 3);
@@ -69,7 +109,7 @@ class PlanPageClosureService
     public function closeIfPending(int $planId, string $source = 'closure_retry'): bool
     {
         $plan = ThriftPlan::query()->whereKey($planId)->lockForUpdate()->firstOrFail();
-        if ($plan->closure_pending_at === null || $plan->status !== ThriftPlanStatus::Paused) {
+        if (! $plan->isSettling() && ($plan->closure_pending_at === null || $plan->status !== ThriftPlanStatus::Paused)) {
             return false;
         }
 
@@ -105,6 +145,11 @@ class PlanPageClosureService
             $quote = ['can_close' => false, 'blockers' => ['Settlement gates are unavailable.']];
         }
         if (! $quote['can_close']) {
+            if ($plan->isSettling()) {
+                $plan->touch();
+
+                return false;
+            }
             if ($plan->closure_pending_at === null) {
                 $plan->closure_pending_at = now();
                 $plan->save();
@@ -116,12 +161,14 @@ class PlanPageClosureService
             return false;
         }
         $prior = $plan->status;
+        $settled = $plan->isSettling();
         $plan->update(['status' => ThriftPlanStatus::Closed, 'open_customer_profile_id' => null, 'closure_pending_at' => null, 'version' => $plan->version + 1]);
         $customer = $plan->customerProfile;
         $assignment = $customer->currentAssignment;
         $event = PlanLifecycleEvent::create(['thrift_plan_id' => $plan->id, 'event_type' => 'closed', 'from_status' => $prior,
             'to_status' => $plan->status, 'actor_user_id' => $actor?->id, 'assignment_version' => $assignment?->version,
-            'plan_version' => $plan->version, 'reason' => 'Page closed after a full withdrawal.',
+            'plan_version' => $plan->version,
+            'reason' => $settled ? 'Page closed after its savings moved to the wallet and settlement checks passed.' : 'Page closed after a full withdrawal.',
             'customer_explanation' => 'This page is closed. Your next page starts fresh with its own service charge.',
             'payload' => [...$quote, 'source' => $source], 'effective_at' => now()]);
         app(ThriftPlanService::class)->createNotificationIntents($customer, $plan, $event, $assignment?->agentProfile?->user_id);

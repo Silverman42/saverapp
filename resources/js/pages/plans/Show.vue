@@ -160,6 +160,7 @@ const props = defineProps<{
         can_cancel: boolean;
         can_renew: boolean;
         closure_pending: boolean;
+        settling: boolean;
     };
     closure_blockers: {
         code: string;
@@ -512,14 +513,28 @@ const statusVariant = (
             automatically within a few minutes; then a new page can start.
         </p>
 
+        <p
+            v-if="actions.settling"
+            role="status"
+            class="bg-muted rounded-xl p-4 text-sm"
+        >
+            This page's savings are in the Customer's wallet, so a new page can
+            start now. The page closes on its own once the back-office checks
+            below are cleared; no action is needed from the Agent.
+        </p>
+
         <Alert
             v-for="blocker in closure_blockers"
             :key="blocker.code"
-            variant="destructive"
+            :variant="actions.settling ? 'default' : 'destructive'"
         >
             <AlertTriangle class="size-4" />
             <AlertTitle
-                >This page can't end yet: {{ blocker.title }}</AlertTitle
+                >{{
+                    actions.settling
+                        ? "Back-office check pending"
+                        : "This page can't end yet"
+                }}: {{ blocker.title }}</AlertTitle
             >
             <AlertDescription class="space-y-3">
                 <p>{{ blocker.description }}</p>

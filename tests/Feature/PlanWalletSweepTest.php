@@ -1,9 +1,13 @@
 <?php
 
+use App\Enums\AdminPermission;
 use App\Enums\CustomerStatus;
 use App\Enums\ThriftPlanStatus;
 use App\Jobs\RunPlanWalletSweep;
+use App\Models\BusinessProfile;
+use App\Models\CollectionReceipt;
 use App\Models\CustomerProfile;
+use App\Models\FeeRule;
 use App\Models\LedgerPostingGroup;
 use App\Models\PlanNotificationIntent;
 use App\Models\PlanWalletSweep;
@@ -12,12 +16,18 @@ use App\Models\User;
 use App\Services\CollectionReadService;
 use App\Services\CollectionService;
 use App\Services\PlanWalletSweepService;
+use App\Services\ThriftPlanService;
 use App\Services\WalletBalanceService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia;
 
 require_once __DIR__.'/../CollectionFixtures.php';
 require_once __DIR__.'/../WalletFixtures.php';
+require_once __DIR__.'/../CashExecutionFixtures.php';
 
 beforeEach(function (): void {
     config()->set('collections.enabled', true);
@@ -111,4 +121,110 @@ test('plans completed while the wallet is inactive get no sweep', function (): v
 
     expect(PlanWalletSweep::query()->count())->toBe(0);
     Queue::assertNotPushed(RunPlanWalletSweep::class);
+});
+
+function reconcileSweptBatch(object $test, string $date): void
+{
+    $admin = User::factory()->admin()->withTwoFactor()->create();
+    $admin->givePermissionTo([AdminPermission::CashExecute, AdminPermission::ReconciliationManage]);
+    $batch = CollectionReceipt::query()->oldest('id')->firstOrFail()->batch;
+    $test->travel(1)->days();
+    $test->artisan('collections:freeze-batches')->assertSuccessful();
+    $test->travelBack();
+    $test->actingAs($admin)->withSession(cashSession())->post(route('collection-batches.remittances.store', $batch), [
+        'batch_version' => $batch->fresh()->version, 'handoff_reference' => 'SWEEP-'.Str::upper(Str::random(6)), 'amount_ngn' => '2000.00',
+        'handoff_date' => $date, 'receiving_location' => 'Business till', 'source_attestation' => 'Counted the original contribution.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $test->post(route('collection-batches.review', $batch), ['batch_version' => $batch->fresh()->version,
+        'reason' => 'Independent review matches the original tender.', 'confirmed' => true])->assertRedirect()->assertSessionHasNoErrors();
+}
+
+/** @return array<string, mixed> */
+function nextPageTerms(CustomerProfile $customer, ThriftPlan $predecessor, ?string $predecessorPlanId): array
+{
+    $rule = FeeRule::query()->findOrFail($predecessor->currentTermsRevision()->feeSnapshot->fee_rule_id);
+    $customer = $customer->fresh();
+
+    return ['name' => 'Next page', 'amount_ngn' => '2000.00', 'start_date' => CarbonImmutable::now('Africa/Lagos')->toDateString(),
+        'contribution_days' => 2, 'customer_visible_notes' => '', 'fee_rule_id' => $rule->id, 'fee_rule_version' => $rule->version,
+        'customer_version' => $customer->version, 'assignment_version' => $customer->currentAssignment->version,
+        'business_version' => BusinessProfile::current()->version, 'customer_agreement_attested' => true,
+        'predecessor_plan_id' => $predecessorPlanId];
+}
+
+test('a swept plan releases its open-plan slot so the Agent can renew it before back-office checks clear', function (): void {
+    [$agent, $customer, $plan] = completeWalletPlan();
+
+    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
+
+    $plan->refresh();
+    expect($plan->status)->toBe(ThriftPlanStatus::Completed)
+        ->and($plan->open_customer_profile_id)->toBeNull()
+        ->and($plan->isSettling())->toBeTrue()
+        ->and($plan->lifecycleEvents()->where('event_type', 'settlement_handed_off')->count())->toBe(1);
+
+    $plans = app(ThriftPlanService::class);
+    $terms = nextPageTerms($customer, $plan, $plan->plan_id);
+    $terms['preview_fingerprint'] = $plans->preview($agent, $customer->fresh(), $terms)['preview_fingerprint'];
+    $next = $plans->create($agent, $customer->fresh(), (string) Str::uuid(), $terms)['plan'];
+
+    expect($next->predecessor_plan_id)->toBe($plan->id)
+        ->and($next->open_customer_profile_id)->toBe($customer->id)
+        ->and($plan->fresh()->status)->toBe(ThriftPlanStatus::Completed);
+});
+
+test('a settling plan closes on its own once its batch is reconciled', function (): void {
+    [, , $plan] = completeWalletPlan();
+    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
+    $this->artisan('plans:close-pending')->expectsOutputToContain('Closed 0 pending pages.')->assertSuccessful();
+    expect($plan->fresh()->status)->toBe(ThriftPlanStatus::Completed);
+
+    reconcileSweptBatch($this, CarbonImmutable::now('Africa/Lagos')->toDateString());
+    $this->artisan('plans:close-pending')->expectsOutputToContain('Closed 1 pending pages.')->assertSuccessful();
+
+    $plan->refresh();
+    expect($plan->status)->toBe(ThriftPlanStatus::Closed)
+        ->and($plan->lifecycleEvents()->where('event_type', 'closed')->count())->toBe(1);
+});
+
+test('a manual end-of-cycle transfer hands the plan off the same way', function (): void {
+    [$agent, $customer, $plan] = completeWalletPlan();
+
+    transferToWallet($agent, $customer, $plan, 'end_of_cycle', '2000.00');
+
+    expect($plan->fresh()->isSettling())->toBeTrue();
+});
+
+test('a completed plan whose savings are still on it cannot be renewed', function (): void {
+    [$agent, $customer, $plan] = completeWalletPlan();
+
+    $terms = nextPageTerms($customer, $plan, $plan->plan_id);
+
+    expect(fn () => app(ThriftPlanService::class)->preview($agent, $customer->fresh(), $terms))
+        ->toThrow(ValidationException::class);
+});
+
+test('the plan page tells staff the plan is settling and lists the remaining checks', function (): void {
+    [$agent, , $plan] = completeWalletPlan();
+    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
+
+    $this->actingAs($agent)->get(route('plans.show', $plan->plan_id))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions.settling', true)
+            ->where('actions.can_renew', true)
+            ->where('closure_blockers.0.code', 'custody_unresolved'));
+});
+
+test('a settling plan reopened by a correction cannot resume while the next plan is open', function (): void {
+    [$agent, $customer, $plan] = completeWalletPlan();
+    app(PlanWalletSweepService::class)->run(PlanWalletSweep::query()->sole()->id);
+    $plans = app(ThriftPlanService::class);
+    $terms = nextPageTerms($customer, $plan, null);
+    $terms['preview_fingerprint'] = $plans->preview($agent, $customer->fresh(), $terms)['preview_fingerprint'];
+    $plans->create($agent, $customer->fresh(), (string) Str::uuid(), $terms);
+    DB::table('thrift_plans')->where('id', $plan->id)->update(['status' => ThriftPlanStatus::Paused->value]);
+
+    expect($plans->canReclaimOpenSlot($plan->fresh()))->toBeFalse();
+    $this->actingAs($agent)->get(route('plans.show', $plan->plan_id))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('actions.can_resume', false));
 });

@@ -18,7 +18,7 @@ use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * Explains to staff why a Paused page that is waiting to end cannot close yet, with a link to fix each issue
+ * Explains to staff why a page that is waiting to end (Paused and closing, or Completed and settling) cannot close yet, with a link to fix each issue
  * when the viewer is allowed to act on it.
  */
 class PlanClosureBlockerReadService
@@ -49,6 +49,10 @@ class PlanClosureBlockerReadService
 
     private function isWaitingToEnd(ThriftPlan $plan): bool
     {
+        if ($plan->isSettling()) {
+            return true;
+        }
+
         return $plan->status === ThriftPlanStatus::Paused
             && ($plan->closure_pending_at !== null || $plan->lifecycleEvents()->where('event_type', 'early_termination_prepared')->exists());
     }

@@ -679,7 +679,8 @@ class ThriftPlanService
             $fromStatus = $planRecord->status;
             $toStatus = match ($action) {
                 'pause' => $fromStatus === ThriftPlanStatus::Active ? ThriftPlanStatus::Paused : null,
-                'resume' => $fromStatus === ThriftPlanStatus::Paused && $planRecord->closure_pending_at === null ? ThriftPlanStatus::Active : null,
+                'resume' => $fromStatus === ThriftPlanStatus::Paused && $planRecord->closure_pending_at === null
+                    && $this->canReclaimOpenSlot($planRecord, true) ? ThriftPlanStatus::Active : null,
                 'cancel' => in_array($fromStatus, [ThriftPlanStatus::Active, ThriftPlanStatus::Paused], true) ? ThriftPlanStatus::Cancelled : null,
             };
             if ($toStatus === null) {
@@ -894,9 +895,10 @@ class ThriftPlanService
 
     private function predecessorClosedLocalDate(?ThriftPlan $predecessor, string $timezone): ?string
     {
-        $closedAt = $predecessor?->lifecycleEvents()
-            ->whereIn('to_status', [ThriftPlanStatus::Closed->value, ThriftPlanStatus::Cancelled->value])
-            ->latest('effective_at')->first()?->effective_at;
+        $closedAt = $predecessor?->lifecycleEvents()->where('event_type', 'settlement_handed_off')->oldest('effective_at')->first()?->effective_at
+            ?? $predecessor?->lifecycleEvents()
+                ->whereIn('to_status', [ThriftPlanStatus::Closed->value, ThriftPlanStatus::Cancelled->value])
+                ->latest('effective_at')->first()?->effective_at;
 
         return $closedAt?->setTimezone($timezone)->toDateString();
     }
@@ -982,9 +984,9 @@ class ThriftPlanService
         $predecessor = ThriftPlan::query()->where('plan_id', (string) $predecessorPlanId)->lockForUpdate()->first();
         if ($predecessor === null
             || $predecessor->customer_profile_id !== $customer->id
-            || ! in_array($predecessor->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true)
+            || (! in_array($predecessor->status, [ThriftPlanStatus::Cancelled, ThriftPlanStatus::Closed], true) && ! $predecessor->isSettling())
             || ThriftPlan::query()->where('predecessor_plan_id', $predecessor->id)->exists()) {
-            throw ValidationException::withMessages(['predecessor_plan_id' => ['Only a settled closed or cancelled predecessor without an existing successor can be renewed.']]);
+            throw ValidationException::withMessages(['predecessor_plan_id' => ['Only a closed, cancelled or settling predecessor without an existing successor can be renewed.']]);
         }
 
         if ($predecessor->status === ThriftPlanStatus::Closed && ! app(PlanSettlementService::class)->preview($actor, $predecessor)['can_close']) {
@@ -1003,16 +1005,28 @@ class ThriftPlanService
         $predecessor = ThriftPlan::query()
             ->where('plan_id', (string) $predecessorPlanId)
             ->where('customer_profile_id', $customer->id)
-            ->whereIn('status', [ThriftPlanStatus::Cancelled->value, ThriftPlanStatus::Closed->value])
+            ->where(fn ($query) => $query->whereIn('status', [ThriftPlanStatus::Cancelled->value, ThriftPlanStatus::Closed->value])
+                ->orWhere(fn ($settling) => $settling->settling()))
             ->first();
         if ($predecessor === null || ThriftPlan::query()->where('predecessor_plan_id', $predecessor->id)->exists()) {
-            throw ValidationException::withMessages(['predecessor_plan_id' => ['Only a settled closed or cancelled predecessor without an existing successor can be renewed.']]);
+            throw ValidationException::withMessages(['predecessor_plan_id' => ['Only a closed, cancelled or settling predecessor without an existing successor can be renewed.']]);
         }
         if ($predecessor->status === ThriftPlanStatus::Closed && ! app(PlanSettlementService::class)->preview($actor, $predecessor)['can_close']) {
             throw new ConflictHttpException('The closed predecessor has unresolved settlement effects.');
         }
 
         return $predecessor;
+    }
+
+    /**
+     * A page that was handed off for settlement and later reopened by a correction may resume only while the Customer has
+     * no other open page; otherwise its savings go back to the wallet and it settles again.
+     */
+    public function canReclaimOpenSlot(ThriftPlan $plan, bool $lock = false): bool
+    {
+        return $plan->open_customer_profile_id !== null
+            || ! ThriftPlan::query()->where('customer_profile_id', $plan->customer_profile_id)->whereKeyNot($plan->id)
+                ->whereNotNull('open_customer_profile_id')->when($lock, fn ($query) => $query->lockForUpdate())->exists();
     }
 
     public function canCancelUnusedCycle(ThriftPlan $plan): bool
