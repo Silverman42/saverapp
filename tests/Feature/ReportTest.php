@@ -580,6 +580,37 @@ test('disabled collection owners cannot be bypassed through reports', function (
     expect($fees['sections']['external_receipts']['status'])->toBe('Unavailable');
 });
 
+test('contributions liability is net of the plan fee applied from savings by the receipt', function (): void {
+    require_once dirname(__DIR__).'/CollectionFixtures.php';
+    [$agent, $customer, $assignment, $plan, $today] = collectionFixture(2, feeAmountKobo: 50000);
+    config()->set('collections.enabled', true);
+    $payload = collectionPayload($customer, $assignment, $plan, $today, '2000.00');
+    $preview = $this->actingAs($agent)->postJson(route('customers.collections.preview', $customer->customer_id), $payload)
+        ->assertOk()->json();
+    $payload['preview_fingerprint'] = $preview['preview_fingerprint'];
+    $this->post(route('customers.collections.store', $customer->customer_id), $payload)
+        ->assertRedirect()->assertSessionHasNoErrors();
+    app(LedgerTransactionProjectionService::class)->rebuild();
+
+    $data = reportData($customer->user, 'contributions');
+
+    expect(reportValue($data, 'received_savings'))->toBe(150000)
+        ->and(reportValue($data, 'received_fees'))->toBe(50000)
+        ->and(reportValue($data, 'other_fees'))->toBe(0)
+        ->and(reportValue($data, 'total_received'))->toBe(200000)
+        ->and($data['sections']['primary']['rows'][0]['received_fees'])->toBe('₦500.00');
+    expect($data['sections'])->not->toHaveKey('posted_financial_movements');
+    $dashboard = collect(app(DashboardReadService::class)->read($customer->user, [
+        'period' => 'today', 'from' => $today, 'to' => $today, 'page_size' => 25,
+    ])['sections']['collections']['metrics'])->keyBy('code');
+    expect($dashboard['received_fees']['value'])->toBe(50000)
+        ->and($dashboard['received_savings']['value'])->toBe(150000);
+    $today = collect(app(DashboardReadService::class)->read(User::factory()->admin()->create(), [
+        'period' => 'today', 'from' => $today, 'to' => $today, 'page_size' => 25,
+    ])['sections']['today']['metrics'])->keyBy('code');
+    expect($today['deposits_today']['value'])->toBe(150000);
+});
+
 test('mixed cash separates savings registration fees and tender without multiplying receipts', function (): void {
     $fixture = reportFixture();
     [$agent, $customer, $assignment, $plan, $today] = $fixture;
@@ -600,6 +631,7 @@ test('mixed cash separates savings registration fees and tender without multiply
     expect(reportValue($data, 'received_fees'))->toBe(0);
     expect(reportValue($data, 'registration_fees'))->toBe(50000);
     expect($data['sections']['primary']['rows'][0]['registration_fees'])->toBe('₦500.00');
+    expect(reportValue($data, 'other_fees'))->toBe(0);
     expect($data['sections']['primary']['rows'][0]['received_fees'])->toBe('₦0.00');
     $dashboard = collect(app(DashboardReadService::class)->read($customer->user, [
         'period' => 'today', 'from' => $today, 'to' => $today, 'page_size' => 25,

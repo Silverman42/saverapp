@@ -6,7 +6,7 @@ use App\Support\MoneyFormatter;
 
 class MetricDefinitionService
 {
-    public const VERSION = 13;
+    public const VERSION = 15;
 
     /** @var list<string> Dashboard metrics fixed to the business-local today, whatever period is selected. */
     public const TODAY_METRICS = ['customers_registered_today', 'registration_fee_charged_today', 'service_charge_deducted_today', 'deposits_today'];
@@ -36,12 +36,13 @@ class MetricDefinitionService
         'customers_registered_today' => ['title' => 'Customers registered today', 'source' => 'customer management', 'date_basis' => 'business local today', 'definition' => 'Customer profiles created today in the business timezone within the authorized scope, including archived Customers.'],
         'registration_fee_charged_today' => ['title' => 'Registration fee charged today', 'source' => 'fee obligation entries', 'date_basis' => 'business local today', 'definition' => 'Registration fee assessments plus approved increases, less approved reductions, recorded today. Charged, not cash collected.'],
         'service_charge_deducted_today' => ['title' => 'Service charge deducted today', 'source' => 'fee savings applications', 'date_basis' => 'business local today', 'definition' => 'Plan (page) service charge taken from Customer savings today. Excludes registration and manual fees.'],
-        'deposits_today' => ['title' => 'Deposits today', 'source' => 'verified collection receipts', 'date_basis' => 'business local today', 'definition' => 'Savings component of posted receipts with today’s received date; Agents see receipts they recorded. Excludes fees.'],
+        'deposits_today' => ['title' => 'Deposits today', 'source' => 'verified collection receipts', 'date_basis' => 'business local today', 'definition' => 'Savings component of posted receipts with today’s received date, net of the plan service charge taken from savings; Agents see receipts they recorded. Excludes registration and other fees paid on top.'],
         'customer_liability' => ['title' => 'Customer savings liability', 'source' => 'ledger', 'date_basis' => 'at cutoff', 'definition' => 'Posted Customer savings liability, including archived Customers within the selected authorized scope.'],
         'live_payout_reservations' => ['title' => 'Live payout reservations', 'source' => 'withdrawals', 'date_basis' => 'at cutoff', 'definition' => 'Live gross reservations; not posted savings debits.'],
         'available_savings' => ['title' => 'Available savings', 'source' => 'ledger + withdrawals', 'date_basis' => 'at cutoff', 'definition' => 'Verified liability less live gross reservations, subtracted once.'],
-        'received_savings' => ['title' => 'Customers Deposits (Liability)', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Posted receipt savings component; excludes external fees and remittances.'],
-        'received_fees' => ['title' => 'Service Charge', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Plan and other non-registration fee tender on receipts; excludes registration fees, savings and recognized earnings.'],
+        'received_savings' => ['title' => 'Customers Deposits (Liability)', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Posted receipt savings component net of the plan service charge taken from savings; excludes registration and other fees paid on top, and remittances.'],
+        'received_fees' => ['title' => 'Service Charge', 'source' => 'fee savings applications on posted receipts', 'date_basis' => 'received date', 'definition' => 'Plan service charge taken from Customer savings when the receipt made it due; excludes fees paid on top of savings and registration fees.'],
+        'other_fees' => ['title' => 'Other fees paid', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Non-registration fee tender paid on top of savings on the receipt; excludes registration fees and fees taken from savings.'],
         'registration_fees' => ['title' => 'Registration Fee', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Registration fee tender on receipts; separate from savings and service charge.'],
         'cash_received' => ['title' => 'Cash tender received', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Savings plus external fee tender on cash receipts only, counted once; excludes transfer, POS and configured Other methods.'],
         'wallet_received' => ['title' => 'Wallet-funded contributions', 'source' => 'verified collection receipts', 'date_basis' => 'received date', 'definition' => 'Savings plus fee tender funded from Customer wallets; moves existing Customer money between balances and is not new cash.'],

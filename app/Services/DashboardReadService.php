@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Enums\AdminPermission;
 use App\Enums\CustomerStatus;
+use App\Enums\FeeLedgerPostingType;
+use App\Enums\LedgerAccountCode;
 use App\Enums\ThriftPlanStatus;
 use App\Enums\UserType;
 use App\Models\BusinessProfile;
@@ -130,7 +132,7 @@ class DashboardReadService
             $sections['collections'] = $this->section('collections', $manifest, function () use ($viewer, $operational, $filters, $state, $business): array {
                 $this->requireLedger($state);
 
-                return $this->receipts($viewer, $operational, $filters, $business->timezone);
+                return $this->receipts($viewer, $operational, $filters, $business->timezone, (int) $state['watermark']);
             });
             $sections['schedule'] = $this->section('schedule', $manifest, function () use ($viewer, $operational, $filters, $state, $business): array {
                 $this->requireLedger($state);
@@ -288,8 +290,8 @@ class DashboardReadService
             'registration_fee_charged_today' => ['Registration fee charged today', 'fee obligation entries', 'Registration fees assessed today plus approved increases, less approved reductions. Charged, not collected.'],
             'service_charge_deducted_today' => ['Service charge deducted today', 'fee savings applications', 'Plan (page) service charge taken from Customer savings today.'],
             'deposits_today' => ['Deposits today', 'verified collection receipts', $viewer->user_type === UserType::Agent
-                ? 'Savings recorded by you with today’s received date; excludes fees.'
-                : 'Savings component of posted receipts with today’s received date; excludes fees.'],
+                ? 'Savings recorded by you with today’s received date, after the service charge taken from savings; excludes fees paid on top.'
+                : 'Savings component of posted receipts with today’s received date, after the service charge taken from savings; excludes fees paid on top.'],
         ];
         try {
             $this->requireLedger($state);
@@ -312,7 +314,15 @@ class DashboardReadService
             ->where('obligations.kind', 'plan')->whereIn('applications.customer_profile_id', $customerIds)
             ->where('applications.created_at', '>=', $start)->where('applications.created_at', '<', $end)
             ->sum('applications.amount_kobo');
-        $deposits = $this->receiptQuery($viewer, $scope, [])->where('received_date', $date)->sum('savings_amount_kobo');
+        $todayReceipts = $this->receiptQuery($viewer, $scope, [])->where('received_date', $date);
+        $grossDeposits = $this->integer((clone $todayReceipts)->sum('savings_amount_kobo'));
+        $depositServiceCharge = $this->integer(DB::query()->fromSub($this->savingsFeesByReceipt((int) $state['watermark']), 'savings_fees')
+            ->whereIn('savings_fees.collection_receipt_ref', (clone $todayReceipts)->selectRaw('CAST(collection_receipts.id AS CHAR)'))
+            ->sum('savings_fees.savings_fee_kobo'));
+        if ($depositServiceCharge > $grossDeposits) {
+            throw new RuntimeException('Receipt components do not reconcile.');
+        }
+        $deposits = $grossDeposits - $depositServiceCharge;
         $values = [
             'registration_fee_charged_today' => $this->integer($fees->charged) - $this->integer($fees->reduced),
             'service_charge_deducted_today' => $this->integer($serviceCharge),
@@ -402,7 +412,7 @@ class DashboardReadService
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
-    private function receipts(User $viewer, Builder $customers, array $filters, string $timezone): array
+    private function receipts(User $viewer, Builder $customers, array $filters, string $timezone, int $watermark): array
     {
         $query = $this->receiptQuery($viewer, $customers, $filters);
         $period = (clone $query)->whereBetween('received_date', [$filters['from'], $filters['to']]);
@@ -421,16 +431,23 @@ class DashboardReadService
         if ($registrationFees > $fees) {
             throw new RuntimeException('Receipt components do not reconcile.');
         }
-        $serviceCharge = $fees - $registrationFees;
+        $serviceCharge = $this->integer(DB::query()->fromSub($this->savingsFeesByReceipt($watermark), 'savings_fees')
+            ->whereIn('savings_fees.collection_receipt_ref', (clone $period)->selectRaw('CAST(collection_receipts.id AS CHAR)'))
+            ->sum('savings_fees.savings_fee_kobo'));
+        if ($serviceCharge > $savings) {
+            throw new RuntimeException('Receipt components do not reconcile.');
+        }
         $scopeLabel = $viewer->user_type === UserType::Agent ? 'Recorded by you, including former assignments; no former-Customer detail is returned.' : 'Selected current Customer scope and explicit Agent attribution.';
         $start = CarbonImmutable::now($timezone)->subDays(29)->toDateString();
         $end = CarbonImmutable::now($timezone)->toDateString();
         $trend = (clone $query)->whereBetween('received_date', [$start, $end])
-            ->selectRaw('received_date, SUM(savings_amount_kobo) AS savings')->groupBy('received_date')->orderBy('received_date')->get();
+            ->leftJoinSub($this->savingsFeesByReceipt($watermark), 'savings_fees', DB::raw('CAST(collection_receipts.id AS CHAR)'), '=', 'savings_fees.collection_receipt_ref')
+            ->selectRaw('received_date, SUM(CAST(savings_amount_kobo AS SIGNED) - CAST(COALESCE(savings_fees.savings_fee_kobo, 0) AS SIGNED)) AS savings')
+            ->groupBy('received_date')->orderBy('received_date')->get();
 
         return ['metrics' => [
-            $this->metric('received_savings', 'Savings received', $savings, 'NGN', 'verified collection receipts', 'received date', $scopeLabel.' Savings component only; excludes fees and remittances.'),
-            $this->metric('received_fees', 'Service Charge', $serviceCharge, 'NGN', 'verified collection receipts', 'received date', 'Service charge tender on receipts; excludes registration fees and fee earnings.'),
+            $this->metric('received_savings', 'Savings received', $savings - $serviceCharge, 'NGN', 'verified collection receipts', 'received date', $scopeLabel.' Savings after the service charge taken from savings; excludes fees paid on top and remittances.'),
+            $this->metric('received_fees', 'Service Charge', $serviceCharge, 'NGN', 'fee savings applications on posted receipts', 'received date', 'Plan service charge taken from Customer savings when the receipt made it due; excludes fees paid on top of savings and registration fees.'),
             $this->metric('registration_fees', 'Registration Fee', $registrationFees, 'NGN', 'verified collection receipts', 'received date', 'Registration fee tender on receipts; separate from savings and service charge.'),
             $this->metric('cash_received', 'Cash tender received', $this->integer($totals->cash_tender), 'NGN', 'verified collection receipts', 'received date', 'Savings plus external fee tender on cash receipts only; excludes transfer, POS, Other and wallet receipts.'),
             $this->metric('wallet_received', 'Wallet-funded contributions', $this->integer($totals->wallet_tender), 'NGN', 'verified collection receipts', 'received date', 'Savings plus fee tender funded from Customer wallets; moves existing Customer money, not new cash.'),
@@ -617,6 +634,24 @@ class DashboardReadService
             'latency_ms' => (hrtime(true) - $started) / 1_000_000]);
 
         return [...$manifest, ...$data];
+    }
+
+    /**
+     * Plan service charge applied from savings by each posted receipt, keyed by the receipt id as text.
+     */
+    public function savingsFeesByReceipt(int $watermark, ?CarbonImmutable $cutoff = null): QueryBuilder
+    {
+        return DB::table('ledger_posting_groups as fee_groups')
+            ->join('ledger_entries as fee_entries', 'fee_entries.ledger_posting_group_id', '=', 'fee_groups.id')
+            ->join('ledger_accounts as fee_accounts', 'fee_accounts.id', '=', 'fee_entries.ledger_account_id')
+            ->where('fee_groups.source_type', 'fee_application')
+            ->where('fee_groups.event_type', FeeLedgerPostingType::SavingsFeeApplication->value)
+            ->where('fee_groups.id', '<=', $watermark)
+            ->when($cutoff !== null, fn (QueryBuilder $query) => $query->where('fee_groups.committed_at', '<=', $cutoff))
+            ->where('fee_accounts.code', LedgerAccountCode::FeeIncome->value)
+            ->where('fee_entries.side', 'credit')
+            ->selectRaw('fee_groups.source_id AS collection_receipt_ref, SUM(fee_entries.amount_kobo) AS savings_fee_kobo')
+            ->groupBy('fee_groups.source_id');
     }
 
     /** @param array<string, mixed> $state */
