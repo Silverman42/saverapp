@@ -360,3 +360,23 @@ test('a note is optional when verifying payment evidence but required when rejec
         ->assertOk()->assertJsonPath('status', 'verified');
     $this->assertDatabaseCount('collection_evidence_reviews', 1);
 });
+
+test('proof files and attestation are optional only for methods that do not require proof', function (): void {
+    [$agent, $customer, $assignment, $date, $admin] = paymentEvidenceFixture();
+    $this->actingAs($admin)->withSession(paymentEvidenceFreshSession());
+    $required = $this->postJson(route('collection-methods.store'), paymentEvidenceMethod())->assertCreated()->json('method_version_id');
+    $optional = $this->postJson(route('collection-methods.store'), [...paymentEvidenceMethod(), 'publication_reference' => (string) Str::uuid(),
+        'version' => 2, 'label' => 'Bank transfer without proof', 'attachment_required' => false])->assertCreated()->json('method_version_id');
+    $this->flushSession()->actingAs($agent);
+
+    $withoutProof = [...paymentEvidencePayload($customer, $assignment, $date, $required), 'source_attestation' => null, 'files' => []];
+    $this->postJson(route('customers.collection-evidence.store', $customer), $withoutProof)->assertUnprocessable()->assertJsonValidationErrors('files');
+    $this->postJson(route('customers.collection-evidence.store', $customer), [...$withoutProof, 'files' => [UploadedFile::fake()->image('proof.png')]])
+        ->assertUnprocessable()->assertJsonValidationErrors('source_attestation');
+
+    $reference = $this->postJson(route('customers.collection-evidence.store', $customer), [...$withoutProof, 'collection_method_version_id' => $optional])
+        ->assertCreated()->assertJsonPath('status', 'pending')->assertJsonPath('source_attestation', '')->json('evidence_reference');
+    $this->assertDatabaseCount('collection_evidence_files', 0);
+    $this->flushSession()->actingAs($admin)->postJson(route('collection-evidence.review', $reference), paymentEvidenceReview())
+        ->assertOk()->assertJsonPath('status', 'verified');
+});

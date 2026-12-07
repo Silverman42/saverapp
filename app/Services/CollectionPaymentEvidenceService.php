@@ -47,6 +47,10 @@ class CollectionPaymentEvidenceService
         if (count($uploads) > 3 || ($method->attachment_required && $uploads === [])) {
             throw ValidationException::withMessages(['files' => 'Attach one to three payment evidence files.']);
         }
+        $attestation = trim((string) ($data['source_attestation'] ?? ''));
+        if ($method->attachment_required && $attestation === '') {
+            throw ValidationException::withMessages(['source_attestation' => 'Explain how you know the payment was made.']);
+        }
         $files = [];
         try {
             foreach ($uploads as $upload) {
@@ -56,7 +60,7 @@ class CollectionPaymentEvidenceService
                 'actor' => $actor->id, 'customer' => $customer->id, 'customer_version' => (int) $data['customer_version'],
                 'assignment_version' => (int) $data['assignment_version'], 'method_version' => $method->id,
                 'method_reference' => strtoupper(trim($data['method_reference'])), 'received_date' => $data['received_date'],
-                'timezone' => $timezone, 'amount_kobo' => $amount, 'source_attestation' => trim($data['source_attestation']),
+                'timezone' => $timezone, 'amount_kobo' => $amount, 'source_attestation' => $attestation,
                 'checksums' => array_column($files, 'checksum'),
             ];
             $hash = AuditProjection::digest($payload);

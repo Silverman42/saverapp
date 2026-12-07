@@ -341,7 +341,7 @@ async function download(id: number): Promise<void> {
                             {{ evidence.method_reference }}
                         </dd>
                     </div>
-                    <div class="sm:col-span-2">
+                    <div v-if="evidence.source_attestation" class="sm:col-span-2">
                         <dt class="text-muted-foreground">Note from sender</dt>
                         <dd class="mt-1 whitespace-pre-line">
                             {{ evidence.source_attestation }}

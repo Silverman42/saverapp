@@ -58,6 +58,14 @@ const uncertain = ref(false);
 const errorSummary = ref<HTMLElement | null>(null);
 const notice = ref('');
 const key = `collection-evidence-attempt:${props.customer.id}`;
+const selectedMethod = computed(() =>
+    props.methods.find(
+        (method) => method.id === form.collection_method_version_id,
+    ),
+);
+const proofRequired = computed(
+    () => selectedMethod.value?.attachment_required ?? true,
+);
 const lookupOpen = computed(
     () => uncertain.value || Boolean(props.initialReference),
 );
@@ -198,8 +206,11 @@ function filesChanged(event: Event): void {
                 Payment proof
             </h3>
             <p class="text-muted-foreground mt-1 text-sm">
-                Add proof of the transfer or POS payment. An admin checks it
-                before you record the payment.
+                {{
+                    proofRequired
+                        ? 'Add proof of the transfer or POS payment. An admin checks it before you record the payment.'
+                        : 'Add the payment details. Proof is optional for this method. An admin checks the payment before you record it.'
+                }}
             </p>
         </div>
         <p
@@ -284,6 +295,7 @@ function filesChanged(event: Event): void {
                     ><DatePicker
                         id="evidence-date"
                         v-model="form.received_date"
+                        class="w-full"
                         :disabled="disabled || uncertain || form.processing"
                     />
                 </div>
@@ -298,30 +310,45 @@ function filesChanged(event: Event): void {
                 </div>
                 <div class="grid gap-2 sm:col-span-2">
                     <Label for="evidence-source"
-                        >How do you know it was paid?</Label
+                        >How do you know it was paid?<span
+                            v-if="!proofRequired"
+                            class="text-muted-foreground font-normal"
+                        >
+                            (optional)</span
+                        ></Label
                     ><textarea
                         id="evidence-source"
                         v-model="form.source_attestation"
-                        class="bg-background min-h-20 rounded-md border p-3 text-sm"
+                        class="border-input bg-card placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/20 min-h-24 w-full rounded-xl border px-3.5 py-2.5 text-base outline-none focus-visible:ring-[3px] md:text-sm"
                         minlength="10"
                         maxlength="2000"
                         placeholder="For example: customer showed me the bank alert"
-                        required
+                        :required="proofRequired"
                     />
                 </div>
                 <div class="grid gap-2 sm:col-span-2">
-                    <Label for="evidence-files">Photos or files</Label
+                    <Label for="evidence-files"
+                        >Photos or files<span
+                            v-if="!proofRequired"
+                            class="text-muted-foreground font-normal"
+                        >
+                            (optional)</span
+                        ></Label
                     ><input
                         id="evidence-files"
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
                         multiple
-                        class="text-sm"
+                        class="border-input bg-card file:text-foreground h-11 w-full min-w-0 rounded-xl border px-3.5 py-2 text-sm file:mr-3 file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium"
+                        :required="proofRequired"
                         @change="filesChanged"
                     />
                     <p class="text-muted-foreground text-xs">
-                        Up to 3 photos or PDFs, 5 MB each. Some methods need a
-                        file.
+                        Up to 3 photos or PDFs, 5 MB each.{{
+                            proofRequired
+                                ? ' At least one file is needed for this method.'
+                                : ''
+                        }}
                     </p>
                 </div>
             </fieldset>
@@ -355,7 +382,9 @@ function filesChanged(event: Event): void {
                 >{{
                     form.processing
                         ? 'Uploading and checking files…'
-                        : 'Save proof'
+                        : proofRequired
+                          ? 'Save proof'
+                          : 'Save payment details'
                 }}</Button
             >
         </form>
