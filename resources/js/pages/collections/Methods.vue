@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { HttpResponseError } from '@inertiajs/core';
+import { TriangleAlert } from '@lucide/vue';
 import { Head, Link, router, useHttp } from '@inertiajs/vue3';
 import { computed, onMounted, ref, watch } from 'vue';
 import EmptyState from '@/components/EmptyState.vue';
 import FormSheet from '@/components/FormSheet.vue';
 import MoreDetails from '@/components/MoreDetails.vue';
 import PageHeader from '@/components/PageHeader.vue';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -50,6 +52,7 @@ const props = defineProps<{
         mapping_status: string;
         display_name: string | null;
     }>;
+    certified_capabilities: string[];
 }>();
 defineOptions({
     layout: {
@@ -80,9 +83,24 @@ const lookup = useHttp<
     }
 >({});
 const uncertain = ref(false);
-const confirmed = ref(false);
-const message = ref('');
 const sheetOpen = ref(false);
+const confirmed = ref(false);
+const pauseAcknowledged = ref(false);
+const pausesCertified = computed(() => props.certified_capabilities.length > 0);
+const canPublish = computed(
+    () =>
+        confirmed.value &&
+        (!pausesCertified.value || pauseAcknowledged.value) &&
+        !uncertain.value &&
+        !form.processing &&
+        mappingReady.value,
+);
+watch(sheetOpen, (open) => {
+    if (!open) {
+        pauseAcknowledged.value = false;
+    }
+});
+const message = ref('');
 const methodNames: Record<string, string> = {
     transfer: 'Bank transfer',
     pos: 'POS',
@@ -189,13 +207,7 @@ async function check(): Promise<void> {
     }
 }
 async function publish(): Promise<void> {
-    if (
-        !confirmed.value ||
-        uncertain.value ||
-        form.processing ||
-        !mappingReady.value
-    )
-        return;
+    if (!canPublish.value) return;
     try {
         sessionStorage.setItem(storageKey, form.publication_reference);
     } catch {
@@ -214,6 +226,7 @@ async function publish(): Promise<void> {
         form.publication_reference = newOperationReference();
         form.reason = '';
         confirmed.value = false;
+        pauseAcknowledged.value = false;
         router.reload();
     } catch (error) {
         if (
@@ -390,6 +403,22 @@ async function publish(): Promise<void> {
                         >Check result</Button
                     >
                 </div>
+                <Alert v-if="pausesCertified" variant="destructive">
+                    <TriangleAlert />
+                    <AlertTitle
+                        >Publishing pauses live financial features</AlertTitle
+                    >
+                    <AlertDescription class="grid gap-2">
+                        <p>
+                            A new method voids the current release sign-off.
+                            These features stop working, including recording
+                            payments, until every release owner signs off again:
+                        </p>
+                        <p class="font-medium">
+                            {{ certified_capabilities.join(', ') }}
+                        </p>
+                    </AlertDescription>
+                </Alert>
                 <form
                     id="method-form"
                     class="grid gap-5"
@@ -506,6 +535,17 @@ async function publish(): Promise<void> {
                             I checked the account details and proof
                             setting.</label
                         >
+                        <label
+                            v-if="pausesCertified"
+                            class="flex items-start gap-2 text-sm"
+                            ><input
+                                v-model="pauseAcknowledged"
+                                type="checkbox"
+                                class="mt-1"
+                            />
+                            I understand these features pause until the release
+                            owners sign off again.</label
+                        >
                     </fieldset>
                     <div
                         v-if="Object.keys(form.errors).length"
@@ -531,15 +571,7 @@ async function publish(): Promise<void> {
                     @click="sheetOpen = false"
                     >Cancel</Button
                 >
-                <Button
-                    type="submit"
-                    form="method-form"
-                    :disabled="
-                        !confirmed ||
-                        uncertain ||
-                        form.processing ||
-                        !mappingReady
-                    "
+                <Button type="submit" form="method-form" :disabled="!canPublish"
                     >Publish</Button
                 >
             </template>

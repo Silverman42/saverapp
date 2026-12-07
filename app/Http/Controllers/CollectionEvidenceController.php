@@ -12,11 +12,13 @@ use App\Services\AgentEligibilityService;
 use App\Services\AuthorizationService;
 use App\Services\CollectionMethodCatalogue;
 use App\Services\CollectionPaymentEvidenceService;
+use App\Services\FinancialReleaseEvidenceService;
 use App\Services\ResourceScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -36,7 +38,20 @@ class CollectionEvidenceController extends Controller
             'accounts' => DB::table('ledger_accounts')->whereIn('code', ['agent_receivable_ngn', 'business_bank_ngn', 'payment_clearing_ngn'])
                 ->whereNull('retired_at')->where(fn ($query) => $query->whereNull('effective_at')->orWhere('effective_at', '<=', now()))
                 ->where('currency', 'NGN')->get(['code', 'version', 'mapping_status', 'display_name']),
+            'certified_capabilities' => $this->certifiedCapabilities(),
         ]);
+    }
+
+    /**
+     * Capabilities live on current owner evidence. Publishing a method changes the release dependency hash, so all of them pause until owners re-certify.
+     *
+     * @return list<string>
+     */
+    private function certifiedCapabilities(): array
+    {
+        return collect(app(FinancialReleaseEvidenceService::class)->checks())
+            ->filter(fn (array $check): bool => $check['state'] === 'Ready to enable')
+            ->keys()->map(fn (string $code): string => Str::ucfirst(str_replace('_', ' ', $code)))->values()->all();
     }
 
     public function publicationResult(Request $request, string $reference): JsonResponse

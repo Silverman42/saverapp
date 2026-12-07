@@ -1,7 +1,9 @@
 <?php
 
 use App\Enums\AdminPermission;
+use App\Models\LedgerAccount;
 use App\Models\User;
+use App\Services\FinancialReleaseEvidenceService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -68,4 +70,31 @@ test('method workspace refreshes mapping versions and omits retired or future cu
             'destination_key' => 'stale-destination', 'attachment_required' => true, 'reason' => 'Previously reviewed mapping version.'])
         ->assertConflict();
     $this->assertDatabaseCount('collection_method_versions', 1);
+});
+
+test('method workspace lists the live capabilities a new publication would pause', function (): void {
+    [, , , , , $admin] = noncashFixture($this);
+    $this->actingAs($admin)->get(route('collection-methods.manage'))->assertInertia(fn (Assert $page) => $page
+        ->where('certified_capabilities', []));
+
+    LedgerAccount::query()->update(['mapping_status' => 'mapped']);
+    config()->set('app.financial_release_revision', 'method-warning-test-release');
+    $evidence = app(FinancialReleaseEvidenceService::class);
+    foreach ($evidence::ROLES as $role) {
+        $evidence->record($admin, ['capability' => 'collections', 'owner_role' => $role, 'version' => 1, 'state' => 'accepted',
+            'dependency_hash' => $evidence->dependencyHash(), 'valid_until' => now()->addDay()->toIso8601String(),
+            'evidence' => 'TEST FIXTURE collections owner release evidence.']);
+    }
+    $this->get(route('collection-methods.manage'))->assertInertia(fn (Assert $page) => $page
+        ->where('certified_capabilities', ['Collections']));
+
+    $this->withSession(['auth.fresh_until' => now()->addMinutes(10)->timestamp,
+        'auth.password_confirmed_at' => now()->timestamp, 'auth.mfa_confirmed_at' => now()->timestamp])
+        ->postJson(route('collection-methods.store'), ['publication_reference' => (string) Str::uuid(), 'method_key' => 'transfer',
+            'version' => 2, 'label' => 'Second bank destination', 'custody_account_code' => 'business_bank_ngn', 'mapping_version' => 1,
+            'destination_key' => 'second-destination', 'attachment_required' => true, 'reason' => 'Second destination reviewed.'])
+        ->assertCreated();
+
+    $this->get(route('collection-methods.manage'))->assertInertia(fn (Assert $page) => $page
+        ->where('certified_capabilities', []));
 });
