@@ -284,7 +284,7 @@ class ReconciliationController extends Controller
         app(PlatformGuard::class)->transaction('mutation', function () use ($batch, $request, $data, $amount): void {
             $this->lockBatchCustomers($batch, $request->user());
             $current = CollectionBatch::query()->whereKey($batch->id)->lockForUpdate()->firstOrFail();
-            if ($current->status === 'open' || $current->version !== (int) $data['batch_version']) {
+            if (in_array($current->status, ['open', 'reconciled'], true) || $current->version !== (int) $data['batch_version']) {
                 throw new ConflictHttpException('Batch changed before exception reporting.');
             }
             $exception = CollectionException::create([
@@ -368,7 +368,7 @@ class ReconciliationController extends Controller
         $data = $request->validate([
             'batch_version' => ['required', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'min:1', 'max:500', 'regex:/\S/'],
-            'resolution_kind' => ['sometimes', 'in:remittance,verified_match,approved_correction'],
+            'resolution_kind' => ['sometimes', 'in:remittance,verified_match,approved_correction,withdrawn'],
             'receipt_reference' => ['required_if:resolution_kind,verified_match,approved_correction', 'nullable', 'string', 'max:80'],
             'reversal_id' => ['required_if:resolution_kind,approved_correction', 'nullable', 'string', 'max:80'],
             'confirmed' => ['required', 'accepted'],
@@ -390,6 +390,10 @@ class ReconciliationController extends Controller
                 }
                 if ($outstanding !== 0) {
                     throw new ConflictHttpException('The outstanding Agent receivable must be remitted before this shortage can close.');
+                }
+            } elseif ($kind === 'withdrawn') {
+                if ($currentException->kind !== 'overage') {
+                    throw new ConflictHttpException('Only an overage reported in error can be withdrawn.');
                 }
             } else {
                 $proof = app(CollectionExceptionResolution::class)->record($current, $currentException, $request->user(), $data);

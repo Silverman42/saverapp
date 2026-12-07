@@ -39,6 +39,13 @@ class CollectionExceptionResolution
 
                 continue;
             }
+            if ($kind === 'withdrawn') {
+                if ($exception->kind !== 'overage') {
+                    throw new ConflictHttpException('Only an overage reported in error can be withdrawn.');
+                }
+
+                continue;
+            }
             $proof = FinancialWorkflowSupplement::query()->whereKey($safe['supplement_id'] ?? null)
                 ->where('kind', 'collection_exception_resolution')->first();
             if ($proof === null || ($proof->facts['exception_id'] ?? null) !== $exception->id

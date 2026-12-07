@@ -169,7 +169,7 @@ watch(
 );
 
 type BatchAction = "handoff" | "review" | "report";
-type IssueAction = "progress" | "close" | "resolve" | "reopen";
+type IssueAction = "progress" | "close" | "resolve" | "withdraw" | "reopen";
 const batchSheet = ref<BatchAction | null>(null);
 const issueSheet = ref<{ action: IssueAction; item: Exception } | null>(null);
 const batchSheetOpen = computed({
@@ -210,7 +210,7 @@ const batchActions = computed(() => {
         actions.push({ key: "review", label: "Review batch" });
     }
 
-    if (props.can_manage && props.batch.status !== "open") {
+    if (props.can_manage && isWorkable.value) {
         actions.push({ key: "report", label: "Report issue" });
     }
 
@@ -237,6 +237,7 @@ const issueSheetTitles: Record<IssueAction, string> = {
     progress: "Update issue",
     close: "Close issue",
     resolve: "Resolve issue",
+    withdraw: "Withdraw issue",
     reopen: "Reopen issue",
 };
 function openIssue(action: IssueAction, item: Exception): void {
@@ -264,6 +265,14 @@ function submitReview(): void {
 }
 function resolve(exceptionId: number): void {
     resolution.resolution_kind = "remittance";
+    resolution.receipt_reference = "";
+    resolution.reversal_id = "";
+    resolution.post(resolveException.url([props.batch.id, exceptionId]), {
+        onSuccess: closeIssueSheet,
+    });
+}
+function withdraw(exceptionId: number): void {
+    resolution.resolution_kind = "withdrawn";
     resolution.receipt_reference = "";
     resolution.reversal_id = "";
     resolution.post(resolveException.url([props.batch.id, exceptionId]), {
@@ -520,6 +529,17 @@ function report(): void {
                                 variant="outline"
                                 @click="openIssue('close', item)"
                                 >Close</Button
+                            >
+                            <Button
+                                v-if="
+                                    item.kind === 'overage' &&
+                                    item.status !== 'resolved'
+                                "
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                @click="openIssue('withdraw', item)"
+                                >Withdraw</Button
                             >
                             <Button
                                 v-if="item.status !== 'resolved'"
@@ -972,6 +992,30 @@ function report(): void {
                     >
                 </template>
 
+                <template v-else-if="issueSheet.action === 'withdraw'">
+                    <div class="grid gap-2">
+                        <Label :for="`withdrawal-${issueSheet.item.id}`"
+                            >Why was this reported in error?</Label
+                        ><Input
+                            :id="`withdrawal-${issueSheet.item.id}`"
+                            v-model="resolution.reason"
+                            maxlength="500"
+                        />
+                    </div>
+                    <label class="flex items-start gap-2 text-sm"
+                        ><input
+                            v-model="resolution.confirmed"
+                            type="checkbox"
+                            class="mt-0.5"
+                        />
+                        I checked and there is no extra cash.</label
+                    >
+                    <p class="text-muted-foreground text-xs">
+                        Only withdraw a report made in error. If extra cash is
+                        really held, keep the issue open.
+                    </p>
+                </template>
+
                 <template v-else-if="issueSheet.action === 'resolve'">
                     <div class="grid gap-2">
                         <Label :for="`resolution-kind-${issueSheet.item.id}`"
@@ -1082,6 +1126,7 @@ function report(): void {
                     v-if="
                         resolution.hasErrors &&
                         (issueSheet.action === 'close' ||
+                            issueSheet.action === 'withdraw' ||
                             issueSheet.action === 'resolve')
                     "
                     role="alert"
@@ -1127,6 +1172,17 @@ function report(): void {
                         "
                         @click="resolve(issueSheet.item.id)"
                         >Close issue</Button
+                    >
+                    <Button
+                        v-else-if="issueSheet.action === 'withdraw'"
+                        type="button"
+                        :disabled="
+                            resolution.processing ||
+                            !resolution.confirmed ||
+                            !resolution.reason.trim()
+                        "
+                        @click="withdraw(issueSheet.item.id)"
+                        >Withdraw issue</Button
                     >
                     <Button
                         v-else-if="issueSheet.action === 'resolve'"

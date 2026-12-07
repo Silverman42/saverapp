@@ -1720,6 +1720,86 @@ test('COL-AC-049: counted cash overage opens an investigation without Customer c
         ->and(DB::table('cash_remittances')->count())->toBe(0);
 });
 
+/**
+ * @return array{0: CollectionBatch, 1: mixed}
+ */
+function frozenCashBatchWithManager(object $test): array
+{
+    [$agent, $customer, $assignment, $plan, $today] = collectionFixture();
+    $payload = collectionPayload($customer, $assignment, $plan, $today, '2000.00');
+    $preview = $test->actingAs($agent)->postJson(route('customers.collections.preview', $customer->customer_id), $payload)
+        ->assertOk()->json();
+    $payload['preview_fingerprint'] = $preview['preview_fingerprint'];
+    $test->post(route('customers.collections.store', $customer->customer_id), $payload)->assertRedirect();
+    $batch = CollectionBatch::query()->firstOrFail();
+    $test->travel(1)->days();
+    $test->artisan('collections:freeze-batches')->assertSuccessful();
+    $test->travelBack();
+    $admin = User::factory()->admin()->create();
+    $admin->givePermissionTo(AdminPermission::ReconciliationManage->value);
+    $test->actingAs($admin)->post(route('collection-batches.remittances.store', $batch), [
+        'amount_ngn' => '2000.00', 'handoff_date' => $today, 'handoff_reference' => 'FULL-001',
+        'receiving_location' => 'Lagos office', 'source_attestation' => 'Counted cash.',
+        'batch_version' => $batch->fresh()->version, 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    return [$batch, $customer];
+}
+
+test('a reconciled batch cannot take a new exception report', function (): void {
+    [$batch] = frozenCashBatchWithManager($this);
+    $this->post(route('collection-batches.review', $batch), [
+        'batch_version' => $batch->fresh()->version, 'reason' => 'All cash received.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($batch->fresh()->status)->toBe('reconciled');
+
+    $this->post(route('collection-batches.exceptions.store', $batch), [
+        'batch_version' => $batch->fresh()->version, 'kind' => 'overage', 'amount_ngn' => '2000.00',
+        'reason' => 'Reported after reconciliation.', 'confirmed' => true,
+    ])->assertConflict();
+
+    expect($batch->fresh()->status)->toBe('reconciled');
+    $this->assertDatabaseCount('collection_exceptions', 0);
+});
+
+test('an overage reported in error can be withdrawn so the batch reconciles', function (): void {
+    [$batch, $customer] = frozenCashBatchWithManager($this);
+    $this->post(route('collection-batches.exceptions.store', $batch), [
+        'batch_version' => $batch->fresh()->version, 'kind' => 'overage', 'amount_ngn' => '2000.00',
+        'reason' => 'Counted twice by mistake.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $overage = CollectionException::query()->sole();
+
+    $this->post(route('collection-batches.exceptions.resolve', [$batch, $overage]), [
+        'batch_version' => $batch->fresh()->version, 'resolution_kind' => 'withdrawn',
+        'reason' => 'Recount found no extra cash.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $this->post(route('collection-batches.review', $batch), [
+        'batch_version' => $batch->fresh()->version, 'reason' => 'All cash received.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($overage->fresh()->status)->toBe('resolved')
+        ->and($batch->fresh()->status)->toBe('reconciled')
+        ->and(app(CollectionReadService::class)->position($customer)['liability_kobo'])->toBe(200000);
+    $this->assertDatabaseCount('financial_workflow_supplements', 0);
+});
+
+test('only an overage can be withdrawn', function (): void {
+    [$batch] = frozenCashBatchWithManager($this);
+    $this->post(route('collection-batches.exceptions.store', $batch), [
+        'batch_version' => $batch->fresh()->version, 'kind' => 'missing_transfer', 'amount_ngn' => '500.00',
+        'reason' => 'Transfer proof not found.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $exception = CollectionException::query()->sole();
+
+    $this->post(route('collection-batches.exceptions.resolve', [$batch, $exception]), [
+        'batch_version' => $batch->fresh()->version, 'resolution_kind' => 'withdrawn',
+        'reason' => 'Trying to dismiss it.', 'confirmed' => true,
+    ])->assertConflict();
+
+    expect($exception->fresh()->status)->toBe('open');
+});
+
 test('COL-AC-046: earnings and pending payouts cannot offset original Agent cash custody', function (): void {
     Queue::fake();
     config()->set(['withdrawals.cash_enabled' => true, 'withdrawals.cash_certified' => true]);
