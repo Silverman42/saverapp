@@ -804,7 +804,7 @@ async function lookupAttempt(): Promise<void> {
                                 "
                                 value="evidence"
                             >
-                                Transfer or POS (with proof)
+                                Transfer or POS
                             </SelectItem>
                         </SelectContent>
                     </Select>

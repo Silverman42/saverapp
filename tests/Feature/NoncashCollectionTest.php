@@ -54,6 +54,17 @@ test('verified noncash savings uses its closed custody account without creating 
     $this->assertDatabaseCount('collection_receipts', 1);
 })->with([['transfer', 'business_bank_ngn'], ['pos', 'payment_clearing_ngn'], ['other', 'agent_receivable_ngn']]);
 
+test('methods without proof fund a receipt immediately without an admin check', function (): void {
+    [, $customer, , , , , $proof, $payload] = noncashFixture($this, 'transfer', 'business_bank_ngn', attachmentRequired: false);
+    $evidence = DB::table('collection_payment_evidence')->where('evidence_reference', $proof)->sole();
+    $review = DB::table('collection_evidence_reviews')->where('collection_payment_evidence_id', $evidence->id)->sole();
+    expect($review->outcome)->toBe('verified')->and($review->reviewed_by_user_id)->toBe($evidence->recorded_by_user_id);
+    $this->assertDatabaseHas('audit_events', ['event_type' => 'collection.evidence_auto_verified', 'target_reference' => $proof]);
+
+    $receipt = postNoncashReceipt($this, $customer, $payload);
+    expect($receipt->collection_payment_evidence_id)->toBe($evidence->id)->and($receipt->batch->custody_account_code)->toBe('business_bank_ngn');
+});
+
 test('repeated noncash references retain one investigated proof and one receipt across method custody paths', function (string $method, string $custody): void {
     [$agent, $customer, $assignment, $plan, $date, $admin, $proof, $payload] = noncashFixture($this, $method, $custody);
     $duplicate = ['evidence_reference' => (string) Str::uuid(), 'customer_version' => $customer->version,

@@ -15,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -105,6 +106,9 @@ class CollectionPaymentEvidenceService
                 }
                 AuditEvent::record('collection.evidence_submitted', 'collection_payment_evidence', $id, $data['evidence_reference'],
                     ['method_version_id' => $method->id, 'amount_kobo' => $payload['amount_kobo'], 'file_count' => count($files)], $context->actor);
+                if (! $method->attachment_required) {
+                    $this->autoVerify($context->actor, $context->customerProfile, $id, $data['evidence_reference'], (int) $method->id);
+                }
 
                 return $data['evidence_reference'];
             }, attempts: 3);
@@ -113,6 +117,26 @@ class CollectionPaymentEvidenceService
                 $this->files->removeUnreferencedFile($file['storage_path']);
             }
         }
+    }
+
+    /**
+     * Verify evidence for a method that needs no proof, so it can fund a receipt without an admin check.
+     */
+    private function autoVerify(User $actor, CustomerProfile $customer, int $evidenceId, string $reference, int $methodId): void
+    {
+        if ($customer->operational_status === CustomerStatus::Archived) {
+            throw new ConflictHttpException('Restore the Archived Customer before verifying new payment evidence.');
+        }
+        $reviewId = DB::table('collection_evidence_reviews')->insertGetId([
+            'operation_reference' => (string) Str::uuid(),
+            'payload_hash' => AuditProjection::digest(['evidence' => $evidenceId, 'auto' => true]),
+            'collection_payment_evidence_id' => $evidenceId, 'version' => 1, 'outcome' => 'verified',
+            'reviewed_by_user_id' => $actor->id,
+            'reason' => Crypt::encryptString('Accepted automatically: this payment method does not require proof or an admin check.'),
+            'created_at' => now(),
+        ]);
+        AuditEvent::record('collection.evidence_auto_verified', 'collection_payment_evidence', $evidenceId, $reference,
+            ['review_id' => $reviewId, 'version' => 1, 'outcome' => 'verified', 'method_version_id' => $methodId], $actor);
     }
 
     /** @param array<string, mixed> $data */

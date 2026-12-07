@@ -316,7 +316,7 @@ async function publish(): Promise<void> {
                             {{
                                 method.attachment_required
                                     ? 'Proof required'
-                                    : 'Proof optional'
+                                    : 'No proof or admin check'
                             }}
                         </p>
                         <MoreDetails>
@@ -507,13 +507,21 @@ async function publish(): Promise<void> {
                                 Double-check it before you publish.
                             </p>
                         </div>
-                        <label class="flex items-center gap-2 text-sm"
-                            ><input
-                                v-model="form.attachment_required"
-                                type="checkbox"
-                            />
-                            Ask for proof of payment</label
-                        >
+                        <div class="grid gap-1">
+                            <label class="flex items-center gap-2 text-sm"
+                                ><input
+                                    v-model="form.attachment_required"
+                                    type="checkbox"
+                                />
+                                Ask for proof of payment and an admin
+                                check</label
+                            >
+                            <p class="text-muted-foreground text-xs">
+                                When unticked, agents can record payments by
+                                this method without proof or waiting for an
+                                admin.
+                            </p>
+                        </div>
                         <div class="grid gap-2">
                             <Label for="method-reason"
                                 >Reason (staff only)</Label

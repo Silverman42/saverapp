@@ -117,7 +117,11 @@ function accept(result: PaymentEvidence): void {
     notice.value = result.consumed
         ? 'This proof was already used for a payment. It cannot be used again.'
         : usable
-          ? 'Proof selected. Use the same date and total amount below.'
+          ? props.methods.find(
+                (method) => method.id === result.collection_method_version_id,
+            )?.attachment_required === false
+              ? 'Payment details saved. Use the same date and total amount below.'
+              : 'Proof selected. Use the same date and total amount below.'
           : result.status === 'pending'
             ? 'Proof saved. An admin needs to check it before you can record the payment.'
             : result.status === 'rejected'
@@ -165,11 +169,19 @@ async function upload(): Promise<void> {
             return;
         }
         accept(result);
-        showToast({
-            type: 'success',
-            title: 'Proof uploaded',
-            description: 'The proof of payment was saved.',
-        });
+        showToast(
+            proofRequired.value
+                ? {
+                      type: 'success',
+                      title: 'Proof uploaded',
+                      description: 'The proof of payment was saved.',
+                  }
+                : {
+                      type: 'success',
+                      title: 'Payment details saved',
+                      description: 'You can record the payment now.',
+                  },
+        );
     } catch (error) {
         uncertain.value = !(
             error instanceof HttpResponseError &&
@@ -209,7 +221,7 @@ function filesChanged(event: Event): void {
                 {{
                     proofRequired
                         ? 'Add proof of the transfer or POS payment. An admin checks it before you record the payment.'
-                        : 'Add the payment details. Proof is optional for this method. An admin checks the payment before you record it.'
+                        : 'Add the payment details. Proof is optional for this method, and you can record the payment as soon as they are saved.'
                 }}
             </p>
         </div>

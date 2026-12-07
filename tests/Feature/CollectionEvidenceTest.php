@@ -374,9 +374,13 @@ test('proof files and attestation are optional only for methods that do not requ
     $this->postJson(route('customers.collection-evidence.store', $customer), [...$withoutProof, 'files' => [UploadedFile::fake()->image('proof.png')]])
         ->assertUnprocessable()->assertJsonValidationErrors('source_attestation');
 
-    $reference = $this->postJson(route('customers.collection-evidence.store', $customer), [...$withoutProof, 'collection_method_version_id' => $optional])
-        ->assertCreated()->assertJsonPath('status', 'pending')->assertJsonPath('source_attestation', '')->json('evidence_reference');
+    $optionalPayload = [...$withoutProof, 'collection_method_version_id' => $optional];
+    $this->postJson(route('customers.collection-evidence.store', $customer), $optionalPayload)
+        ->assertCreated()->assertJsonPath('status', 'verified')->assertJsonPath('source_attestation', '');
+    $this->postJson(route('customers.collection-evidence.store', $customer), $optionalPayload)->assertCreated()->assertJsonPath('status', 'verified');
     $this->assertDatabaseCount('collection_evidence_files', 0);
-    $this->flushSession()->actingAs($admin)->postJson(route('collection-evidence.review', $reference), paymentEvidenceReview())
-        ->assertOk()->assertJsonPath('status', 'verified');
+    $this->assertDatabaseCount('collection_evidence_reviews', 1);
+
+    $this->postJson(route('customers.collection-evidence.store', $customer), [...paymentEvidencePayload($customer, $assignment, $date, $required), 'method_reference' => 'BANK-REF-456'])
+        ->assertCreated()->assertJsonPath('status', 'pending');
 });

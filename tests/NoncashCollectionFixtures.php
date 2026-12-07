@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 require_once __DIR__.'/CollectionFixtures.php';
 require_once __DIR__.'/ReversalFixtures.php';
 
-function noncashFixture(object $test, string $method = 'transfer', string $custody = 'business_bank_ngn', int $feeKobo = 0, string $savings = '2000.00'): array
+function noncashFixture(object $test, string $method = 'transfer', string $custody = 'business_bank_ngn', int $feeKobo = 0, string $savings = '2000.00', bool $attachmentRequired = true): array
 {
     config()->set(['collections.enabled' => true, 'collections.noncash_enabled' => true,
         'collections.receipt_corrections_enabled' => true]);
@@ -26,16 +26,16 @@ function noncashFixture(object $test, string $method = 'transfer', string $custo
     $methodId = $test->actingAs($admin)->withSession($session)->postJson(route('collection-methods.store'), [
         'publication_reference' => (string) Str::uuid(), 'method_key' => $method, 'version' => 1, 'label' => 'Verified '.$method,
         'custody_account_code' => $custody, 'mapping_version' => 1, 'destination_key' => 'test-destination',
-        'attachment_required' => true, 'reason' => 'Approved test collection destination.',
+        'attachment_required' => $attachmentRequired, 'reason' => 'Approved test collection destination.',
     ])->assertCreated()->json('method_version_id');
     $amount = $savings === '0.00' ? '500.00' : ($feeKobo > 0 ? '2500.00' : $savings);
     $proof = $test->actingAs($agent)->postJson(route('customers.collection-evidence.store', $customer), [
         'evidence_reference' => (string) Str::uuid(), 'customer_version' => $customer->version, 'assignment_version' => $assignment->version,
         'collection_method_version_id' => $methodId, 'method_reference' => 'TEST-PAYMENT-1', 'received_date' => $date,
         'amount_ngn' => $amount, 'source_attestation' => 'Customer supplied this payment confirmation.',
-        'files' => [UploadedFile::fake()->image('proof.png')],
+        'files' => $attachmentRequired ? [UploadedFile::fake()->image('proof.png')] : [],
     ])->assertCreated()->json('evidence_reference');
-    $test->actingAs($admin)->withSession($session)->postJson(route('collection-evidence.review', $proof), [
+    $attachmentRequired && $test->actingAs($admin)->withSession($session)->postJson(route('collection-evidence.review', $proof), [
         'operation_reference' => (string) Str::uuid(), 'expected_version' => 0, 'outcome' => 'verified',
         'reason' => 'Independent destination receipt confirmed.',
         'verified_reference' => 'TEST-PAYMENT-1', 'verified_amount_ngn' => $amount, 'verified_destination_key' => 'test-destination',
