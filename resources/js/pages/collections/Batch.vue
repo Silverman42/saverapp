@@ -11,6 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -101,6 +109,15 @@ const props = defineProps<{
         bank_reference: string;
         files: { id: number }[];
     }> | null;
+    exception_summary: {
+        latest_review: {
+            reason: string | null;
+            outstanding_kobo: number;
+            reviewed_at: string;
+        } | null;
+        open_issues: Exception[];
+        pending_correction: boolean;
+    } | null;
 }>();
 defineOptions({
     layout: {
@@ -306,6 +323,160 @@ function report(): void {
         onSuccess: closeBatchSheet,
     });
 }
+
+type CauseAction =
+    | { label: string; batch: BatchAction }
+    | { label: string; issue: IssueAction; item: Exception };
+type ExceptionCause = {
+    key: string;
+    title: string;
+    reason: string;
+    resolve: string;
+    item: Exception | null;
+    actions: CauseAction[];
+};
+const exceptionDialogOpen = ref(false);
+const exceptionCauses = computed<ExceptionCause[]>(() => {
+    const summary = props.exception_summary;
+
+    if (!summary) {
+        return [];
+    }
+
+    const causes: ExceptionCause[] = [];
+    const outstanding = props.batch.outstanding_kobo;
+    const handoff = props.batch.cash_handoff_allowed;
+    const canHandOver = props.can_manage && handoff && isWorkable.value;
+
+    for (const item of summary.open_issues) {
+        const actions: CauseAction[] = [];
+
+        if (item.kind === "cash_shortage") {
+            if (canHandOver && outstanding > 0) {
+                actions.push({ label: "Confirm cash", batch: "handoff" });
+            }
+
+            if (props.can_manage && outstanding === 0) {
+                actions.push({ label: "Close issue", issue: "close", item });
+            }
+
+            if (props.can_manage) {
+                actions.push({ label: "Resolve", issue: "resolve", item });
+            }
+
+            causes.push({
+                key: `issue-${item.id}`,
+                title: "Cash short",
+                reason: `${money(item.amount_kobo)} less was handed over than the payments recorded in this batch.`,
+                resolve: !props.can_manage
+                    ? `Hand over the remaining ${money(outstanding)} to your supervisor.`
+                    : outstanding > 0
+                      ? `Confirm the remaining ${money(outstanding)} when it is handed over, then close the issue. If a payment was recorded in error, resolve it with an approved correction instead.`
+                      : "Nothing is outstanding now. Close the issue.",
+                item,
+                actions,
+            });
+        } else if (item.kind === "missing_transfer") {
+            if (props.can_manage) {
+                actions.push({ label: "Resolve", issue: "resolve", item });
+            }
+
+            causes.push({
+                key: `issue-${item.id}`,
+                title: "Transfer proof missing",
+                reason: `Proof of a ${money(item.amount_kobo)} transfer could not be found.`,
+                resolve: props.can_manage
+                    ? "Match it to a checked transfer receipt in this batch, or link it to an approved correction."
+                    : "Your supervisor will match the transfer to its proof. Share any proof you have with them.",
+                item,
+                actions,
+            });
+        } else if (item.kind === "overage") {
+            if (props.can_manage) {
+                actions.push({ label: "Update", issue: "progress", item });
+                actions.push({ label: "Withdraw", issue: "withdraw", item });
+            }
+
+            causes.push({
+                key: `issue-${item.id}`,
+                title: "More cash than recorded",
+                reason: `${money(item.amount_kobo)} more cash was counted than the payments recorded.`,
+                resolve: props.can_manage
+                    ? "Check where the extra cash came from and record what you find. If it was reported in error, withdraw the issue. Otherwise escalate it."
+                    : "Your supervisor is checking where the extra cash came from.",
+                item,
+                actions,
+            });
+        }
+    }
+
+    const hasOpenShortage = summary.open_issues.some(
+        (item) => item.kind === "cash_shortage",
+    );
+
+    if (outstanding > 0 && !hasOpenShortage) {
+        causes.push({
+            key: "outstanding",
+            title: handoff ? "Cash still held" : "Money still to reach the bank",
+            reason: handoff
+                ? `The agent still holds ${money(outstanding)} from this batch.`
+                : `${money(outstanding)} has not reached the bank yet.`,
+            resolve: !props.can_manage
+                ? handoff
+                    ? `Hand over the remaining ${money(outstanding)} to your supervisor.`
+                    : "Your supervisor will record the bank deposit once it is checked."
+                : handoff
+                  ? "Confirm the cash handover when it arrives, then review the batch again."
+                  : "Record the checked bank deposit on this page, then review the batch again.",
+            item: null,
+            actions: canHandOver
+                ? [{ label: "Confirm cash", batch: "handoff" }]
+                : [],
+        });
+    }
+
+    if (summary.pending_correction) {
+        causes.push({
+            key: "correction",
+            title: "Correction pending",
+            reason: "A payment correction in this batch is still waiting for a decision.",
+            resolve: "Finish or reject the correction before the batch can be reviewed again.",
+            item: null,
+            actions: [],
+        });
+    }
+
+    if (causes.length === 0) {
+        const canReview =
+            props.can_manage &&
+            !props.batch.settlement_pending &&
+            isWorkable.value;
+
+        causes.push({
+            key: "review",
+            title: "Ready for a new review",
+            reason: "Every issue is resolved and nothing is outstanding, but the batch has not been reviewed again.",
+            resolve: props.can_manage
+                ? "Review the batch again to reconcile it."
+                : "Your supervisor will review the batch again.",
+            item: null,
+            actions: canReview
+                ? [{ label: "Review batch", batch: "review" }]
+                : [],
+        });
+    }
+
+    return causes;
+});
+function runCauseAction(action: CauseAction): void {
+    exceptionDialogOpen.value = false;
+
+    if ("batch" in action) {
+        batchSheet.value = action.batch;
+    } else {
+        openIssue(action.issue, action.item);
+    }
+}
 </script>
 
 <template>
@@ -319,8 +490,19 @@ function report(): void {
                     : batch.method_label
             "
         >
-            <template v-if="batchActions.length" #actions>
+            <template
+                v-if="batchActions.length || exception_summary"
+                #actions
+            >
                 <Button
+                    v-if="exception_summary"
+                    type="button"
+                    variant="outline"
+                    @click="exceptionDialogOpen = true"
+                    >Reason for Exception</Button
+                >
+                <Button
+                    v-if="batchActions.length"
                     type="button"
                     @click="batchSheet = batchActions[0].key"
                     >{{ batchActions[0].label }}</Button
@@ -731,6 +913,87 @@ function report(): void {
                 >
             </nav>
         </MoreDetails>
+
+        <Dialog v-if="exception_summary" v-model:open="exceptionDialogOpen">
+            <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>Reason for Exception</DialogTitle>
+                    <DialogDescription>
+                        What is holding this batch back and how to clear it.
+                    </DialogDescription>
+                </DialogHeader>
+                <div
+                    v-if="exception_summary.latest_review?.reason"
+                    class="bg-muted/40 rounded-xl p-3 text-sm"
+                >
+                    <p class="text-muted-foreground text-xs">
+                        Last review note
+                    </p>
+                    <p class="mt-0.5">
+                        {{ exception_summary.latest_review.reason }}
+                    </p>
+                </div>
+                <ul class="grid gap-3">
+                    <li
+                        v-for="cause in exceptionCauses"
+                        :key="cause.key"
+                        class="grid gap-2 rounded-xl border p-4 text-sm"
+                    >
+                        <p class="flex flex-wrap items-center gap-2">
+                            <span class="font-medium">{{ cause.title }}</span>
+                            <Badge
+                                v-if="cause.item"
+                                variant="outline"
+                                class="capitalize"
+                                >{{ label(cause.item.status) }}</Badge
+                            >
+                        </p>
+                        <div>
+                            <p class="text-muted-foreground text-xs">Reason</p>
+                            <p>{{ cause.reason }}</p>
+                            <p
+                                v-if="
+                                    cause.item?.reason &&
+                                    cause.item.reason !==
+                                        exception_summary.latest_review?.reason
+                                "
+                                class="text-muted-foreground mt-0.5 text-xs"
+                            >
+                                Note: {{ cause.item.reason }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-muted-foreground text-xs">
+                                How to resolve
+                            </p>
+                            <p>{{ cause.resolve }}</p>
+                        </div>
+                        <div
+                            v-if="cause.actions.length"
+                            class="flex flex-wrap gap-2 pt-1"
+                        >
+                            <Button
+                                v-for="(action, index) in cause.actions"
+                                :key="action.label"
+                                type="button"
+                                size="sm"
+                                :variant="index === 0 ? 'default' : 'outline'"
+                                @click="runCauseAction(action)"
+                                >{{ action.label }}</Button
+                            >
+                        </div>
+                    </li>
+                </ul>
+                <DialogFooter>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        @click="exceptionDialogOpen = false"
+                        >Close</Button
+                    >
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
 
         <FormSheet
             v-model:open="batchSheetOpen"

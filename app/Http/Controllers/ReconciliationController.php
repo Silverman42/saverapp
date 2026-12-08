@@ -132,7 +132,39 @@ class ReconciliationController extends Controller
                 ? DB::table('collection_method_versions')->where('method_key', 'transfer')->where('custody_account_code', 'business_bank_ngn')
                     ->where('effective_at', '<=', now())->orderByDesc('version')->get(['id', 'label', 'version', 'destination_key'])->toArray() : [],
             'settlements' => $settlements,
+            'exception_summary' => $batch->status === 'exception' ? $this->exceptionSummary($batch, $canManage) : null,
         ]);
+    }
+
+    /**
+     * Explain why a batch is in exception so reviewers can see what still blocks reconciliation.
+     *
+     * @return array{
+     *     latest_review: array{reason: ?string, outstanding_kobo: int, reviewed_at: string}|null,
+     *     open_issues: list<array{id: int, kind: string, status: string, amount_kobo: int, reason: ?string}>,
+     *     pending_correction: bool
+     * }
+     */
+    private function exceptionSummary(CollectionBatch $batch, bool $canManage): array
+    {
+        $review = DB::table('collection_batch_reviews')->where('collection_batch_id', $batch->id)
+            ->where('outcome', 'exception')->orderByDesc('id')->first(['reason', 'outstanding_kobo', 'created_at']);
+
+        return [
+            'latest_review' => $review === null ? null : [
+                'reason' => $canManage ? $review->reason : null,
+                'outstanding_kobo' => (int) $review->outstanding_kobo,
+                'reviewed_at' => (string) $review->created_at,
+            ],
+            'open_issues' => CollectionException::query()->where('collection_batch_id', $batch->id)
+                ->where('status', '!=', 'resolved')->orderBy('id')->get()
+                ->map(fn (CollectionException $exception): array => [
+                    'id' => $exception->id, 'kind' => $exception->kind, 'status' => $exception->status,
+                    'amount_kobo' => $exception->amount_kobo, 'reason' => $canManage ? $exception->reason : null,
+                ])->values()->all(),
+            'pending_correction' => app(CollectionReadService::class)
+                ->hasPendingCorrectionForBatches(DB::table('collection_batches')->where('id', $batch->id)),
+        ];
     }
 
     public function remit(CollectionBatch $batch, StoreCashRemittanceRequest $request, AuthorizationService $auth,

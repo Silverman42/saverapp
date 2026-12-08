@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\CollectionReadService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Inertia\Testing\AssertableInertia as Assert;
 
 require_once __DIR__.'/../CollectionExceptionFixtures.php';
 
@@ -96,4 +97,36 @@ test('an awaiting-action shortage resolves only after verified remittance and re
     expect(LedgerPostingGroup::query()->pluck('id')->all())->toBe($groups);
     expect(DB::table('collection_exception_events')->where('collection_exception_id', $exception->id)->pluck('event_type')->all())
         ->toBe(['opened', 'investigating', 'awaiting_action', 'resolved', 'reopened', 'investigating']);
+});
+
+test('exception batches explain their open causes and stop once the batch leaves exception', function (): void {
+    [$agent, , $admin, $batch, $exception, $date] = collectionInvestigationFixture($this);
+    $this->actingAs($admin)->get(route('collection-batches.show', $batch))->assertInertia(fn (Assert $page) => $page
+        ->where('exception_summary.latest_review.reason', 'Original counted cash awaits handoff.')
+        ->where('exception_summary.latest_review.outstanding_kobo', 200000)
+        ->has('exception_summary.open_issues', 1)
+        ->where('exception_summary.open_issues.0.id', $exception->id)
+        ->where('exception_summary.open_issues.0.kind', 'cash_shortage')
+        ->where('exception_summary.open_issues.0.amount_kobo', 200000)
+        ->where('exception_summary.open_issues.0.reason', 'Original counted cash awaits handoff.')
+        ->where('exception_summary.pending_correction', false));
+    $this->actingAs($agent)->get(route('collection-batches.show', $batch))->assertInertia(fn (Assert $page) => $page
+        ->where('exception_summary.latest_review.reason', null)
+        ->where('exception_summary.open_issues.0.reason', null));
+
+    $this->actingAs($admin)->post(route('collection-batches.remittances.store', $batch), [
+        'batch_version' => $batch->fresh()->version, 'handoff_reference' => 'SUMMARY-FULL-HANDOFF', 'amount_ngn' => '2000.00',
+        'handoff_date' => $date, 'receiving_location' => 'Lagos business office', 'source_attestation' => 'Counted full original Agent custody.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($batch->fresh()->status)->toBe('in_review');
+    $this->get(route('collection-batches.show', $batch))->assertInertia(fn (Assert $page) => $page->where('exception_summary', null));
+    $this->post(route('collection-batches.exceptions.resolve', [$batch, $exception]), [
+        'batch_version' => $batch->fresh()->version, 'reason' => 'Full original custody was handed over.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $this->post(route('collection-batches.review', $batch), [
+        'batch_version' => $batch->fresh()->version, 'reason' => 'Full custody received and issue closed.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($batch->fresh()->status)->toBe('reconciled');
+    $this->get(route('collection-batches.show', $batch))->assertInertia(fn (Assert $page) => $page->where('exception_summary', null));
 });
