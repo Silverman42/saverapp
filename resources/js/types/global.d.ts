@@ -1,8 +1,8 @@
-import type { PlatformStatus } from '@/types/platform';
-import type { Auth } from '@/types/auth';
+import type { PlatformStatus } from "@/types/platform";
+import type { Auth } from "@/types/auth";
 
 // Extend ImportMeta interface for Vite...
-declare module 'vite/client' {
+declare module "vite/client" {
     interface ImportMetaEnv {
         readonly VITE_APP_NAME: string;
         [key: string]: string | boolean | undefined;
@@ -14,11 +14,12 @@ declare module 'vite/client' {
     }
 }
 
-declare module '@inertiajs/core' {
+declare module "@inertiajs/core" {
     export interface InertiaConfig {
         sharedPageProps: {
             platform: PlatformStatus;
             name: string;
+            branding: { logoUrl: string | null };
             auth: Auth;
             features: { collections: boolean; notifications: boolean };
             sidebarOpen: boolean;
@@ -27,7 +28,7 @@ declare module '@inertiajs/core' {
     }
 }
 
-declare module 'vue' {
+declare module "vue" {
     interface ComponentCustomProperties {
         $inertia: typeof Router;
         $page: Page;

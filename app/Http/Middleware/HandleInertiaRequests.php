@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\BusinessProfile;
 use App\Services\AuthorizationService;
+use App\Services\BusinessSettings;
 use App\Services\PlatformState;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -39,11 +40,15 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+        $logoReference = app(BusinessSettings::class)->publishedLogoReference();
 
         return [
             ...parent::share($request),
             'platform' => app(PlatformState::class)->publicStatus(),
             'name' => BusinessProfile::current()->display_name,
+            'branding' => [
+                'logoUrl' => $logoReference ? route('business-logo.published', $logoReference, false) : null,
+            ],
             'auth' => [
                 'user' => $user,
                 'permissions' => $user ? app(AuthorizationService::class)->effectivePermissionCodes($user) : [],

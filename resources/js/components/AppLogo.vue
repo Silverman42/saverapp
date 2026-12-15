@@ -1,16 +1,24 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
+import { usePage } from "@inertiajs/vue3";
+import { computed } from "vue";
+import AppLogoIcon from "@/components/AppLogoIcon.vue";
 
 const page = usePage();
 const name = computed(() =>
-    page.props.name === 'Laravel' ? 'SaverApp' : page.props.name,
+    page.props.name === "Laravel" ? "SaverApp" : page.props.name,
 );
+const logoUrl = computed(() => page.props.branding?.logoUrl ?? null);
 </script>
 
 <template>
+    <img
+        v-if="logoUrl"
+        :src="logoUrl"
+        :alt="`${name} logo`"
+        class="aspect-square size-9 shrink-0 rounded-xl object-contain"
+    />
     <div
+        v-else
         class="bg-primary text-primary-foreground flex aspect-square size-9 items-center justify-center rounded-xl shadow-[0_8px_18px_-10px_color-mix(in_srgb,var(--primary)_80%,transparent)]"
     >
         <AppLogoIcon class="size-5" :stroke-width="2.2" />

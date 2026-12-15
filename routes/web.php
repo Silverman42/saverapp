@@ -91,6 +91,11 @@ Route::post('invitations/agent/{token}', [AgentActivationController::class, 'act
 Route::get('invitations/customer/{token}', [CustomerActivationController::class, 'show'])->middleware('throttle:invitation-activation')->name('invitations.customer.show');
 Route::post('invitations/customer/{token}', [CustomerActivationController::class, 'activate'])->middleware('throttle:invitation-activation')->name('invitations.customer.activate');
 
+Route::get('brand/logo/{reference}', [BusinessLogoController::class, 'published'])
+    ->where('reference', '[0-9a-f]{64}')
+    ->middleware('throttle:60,1')
+    ->name('business-logo.published');
+
 Route::get('emergency-recovery', [EmergencyRecoveryController::class, 'create'])->middleware('guest')->name('emergency-recovery.create');
 Route::post('emergency-recovery', [EmergencyRecoveryController::class, 'store'])->middleware(['guest', 'throttle:5,60,emergency-recovery'])->name('emergency-recovery.store');
 Route::get('staff-recovery/{recovery}/activate', [StaffRecoveryActivationController::class, 'show'])->whereUuid('recovery')->name('staff-recovery.activation');

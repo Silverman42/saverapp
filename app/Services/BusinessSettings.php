@@ -78,6 +78,22 @@ class BusinessSettings
         return ['version' => $version->version, 'configuration_id' => $version->id, 'values' => array_replace($this->catalogue->defaults(), $values), 'source' => $version->source];
     }
 
+    /**
+     * The published business logo reference, or null when none is published or the asset is unavailable.
+     */
+    public function publishedLogoReference(): ?string
+    {
+        try {
+            $reference = $this->resolve()['values']['logo_reference'] ?? null;
+        } catch (LogicException $exception) {
+            report($exception);
+
+            return null;
+        }
+
+        return is_string($reference) && app(BusinessLogoService::class)->exists($reference) ? $reference : null;
+    }
+
     /** @return array<string, mixed> */
     public function collectionLimits(): array
     {

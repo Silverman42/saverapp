@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
-import { BadgeCheck, ChartNoAxesCombined, ShieldCheck } from '@lucide/vue';
-import AppLogo from '@/components/AppLogo.vue';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
-import { Toaster } from '@/components/ui/sonner';
-import { home } from '@/routes';
+import { Link, usePage } from "@inertiajs/vue3";
+import { BadgeCheck, ChartNoAxesCombined, ShieldCheck } from "@lucide/vue";
+import AppLogo from "@/components/AppLogo.vue";
+import AppLogoIcon from "@/components/AppLogoIcon.vue";
+import { Toaster } from "@/components/ui/sonner";
+import { home } from "@/routes";
+import { computed } from "vue";
+
+const page = usePage();
+const logoUrl = computed(() => page.props.branding?.logoUrl ?? null);
+const name = computed(() =>
+    page.props.name === "Laravel" ? "SaverApp" : page.props.name,
+);
 
 defineProps<{
     title?: string;
@@ -79,12 +86,14 @@ defineProps<{
                     :href="home()"
                     class="mb-10 flex w-fit items-center gap-2.5 lg:hidden"
                 >
+                    <AppLogoIcon v-if="logoUrl" class="size-10 rounded-xl" />
                     <div
+                        v-else
                         class="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-xl"
                     >
                         <AppLogoIcon class="size-5" />
                     </div>
-                    <span class="font-bold">SaverApp</span>
+                    <span class="font-bold">{{ name }}</span>
                 </Link>
 
                 <div
