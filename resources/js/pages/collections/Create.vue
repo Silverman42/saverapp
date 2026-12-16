@@ -15,6 +15,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -65,6 +73,7 @@ type Preview = {
         due_date: string;
         capacity_kobo: number;
     }>;
+    closes_plan: boolean;
 };
 
 const props = withDefaults(
@@ -541,6 +550,21 @@ function customizeAllocation(): void {
             return amount > 0 ? (amount / 100).toFixed(2) : "";
         })(),
     }));
+}
+
+const closureReminderOpen = ref(false);
+
+function requestSubmit(): void {
+    if (preview.value?.closes_plan) {
+        closureReminderOpen.value = true;
+        return;
+    }
+    submit();
+}
+
+function confirmClosingCollection(): void {
+    closureReminderOpen.value = false;
+    submit();
 }
 
 function submit(retryOriginal = false): void {
@@ -1378,7 +1402,7 @@ async function lookupAttempt(): Promise<void> {
                             outcomeUnknown ||
                             !form.confirmed
                         "
-                        @click="submit()"
+                        @click="requestSubmit"
                         >Record payment</Button
                     ><Link
                         v-if="!submissionPending && !outcomeUnknown"
@@ -1389,5 +1413,35 @@ async function lookupAttempt(): Promise<void> {
                 </div>
             </CardContent>
         </Card>
+
+        <Dialog v-model:open="closureReminderOpen">
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>This payment will close the plan</DialogTitle>
+                    <DialogDescription>
+                        Recording
+                        {{ preview ? money(preview.tender_kobo) : "" }} fully
+                        funds every day on this plan, so the plan will be
+                        completed and closed. This collection cannot be reversed
+                        once it is recorded, so check the amount before you
+                        continue.
+                    </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        @click="closureReminderOpen = false"
+                        >Go back</Button
+                    >
+                    <Button
+                        type="button"
+                        :disabled="submissionPending || form.processing"
+                        @click="confirmClosingCollection"
+                        >Record and close plan</Button
+                    >
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>

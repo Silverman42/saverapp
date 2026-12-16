@@ -544,6 +544,7 @@ test('COL-AC-011/016: partial receipts fill exact residual before a plan complet
         $payload = collectionPayload($customer, $assignment, $plan->fresh(), $today, $amount);
         $preview = $this->postJson(route('customers.collections.preview', $customer->customer_id), $payload)
             ->assertOk()->json();
+        expect($preview['closes_plan'])->toBe($index === 1);
         if ($index === 1) {
             expect($preview['allocations'])->toHaveCount(1)
                 ->and($preview['allocations'][0]['slot_id'])->toBe($plan->slots()->orderByDesc('active_ordinal')->firstOrFail()->id)

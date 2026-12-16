@@ -140,6 +140,7 @@ class CollectionService
         $planTimezone = null;
         $allocations = [];
         $slotOptions = [];
+        $fullyFunded = false;
         if ($savings > 0) {
             $this->activityGate->allows($customer->operational_status, CustomerActivity::RecordContribution)
                 || throw ValidationException::withMessages(['customer' => ['This Customer cannot receive a savings contribution.']]);
@@ -260,6 +261,7 @@ class CollectionService
             'savings_kobo' => $savings, 'fees_kobo' => $feeTotal, 'tender_kobo' => $total,
             'fee_items' => $feeItems, 'allocations' => $allocations, 'slot_options' => $slotOptions,
             'backdated_plan_lookback' => $usesBackdatedPlanLookback,
+            'closes_plan' => $fullyFunded,
             'preview_fingerprint' => $fingerprint,
         ];
     }
