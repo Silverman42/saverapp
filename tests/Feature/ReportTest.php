@@ -48,6 +48,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 require_once __DIR__.'/../FeeFixtures.php';
 require_once __DIR__.'/../ReversalFixtures.php';
+require_once __DIR__.'/../WalletFixtures.php';
+require_once __DIR__.'/../OfflinePayoutFixtures.php';
 
 beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-10-02 12:00:00', 'Africa/Lagos'));
@@ -1290,3 +1292,32 @@ test('every report accepts exactly its catalogued filters for each role', functi
         }
     }
 })->with(['admin', 'agent', 'customer']);
+
+test('the withdrawals report totals savings and wallet withdrawals by rail and lists wallet payouts made', function (): void {
+    [$agent, $customer, , $plan] = walletFixture();
+    transferToWallet($agent, $customer, $plan, 'partial', '300.00');
+    $admin = walletReviewer();
+    foreach (['cash' => ['100.00', ''], 'bank_transfer' => ['50.00', 'TRF-REPORT-1']] as $channel => [$gross, $reference]) {
+        $payout = requestWalletPayout($agent, $customer, $gross);
+        $this->actingAs($admin)->withSession(walletSession())->post(route('withdrawals.approve', $payout), [
+            'attempt_reference' => (string) Str::uuid(), 'version' => $payout->version, 'confirmed' => true, 'decision_note' => 'Approved.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($admin)->withSession(walletSession())->post(route('withdrawals.offline-payout.store', $payout),
+            offlinePayload($payout->fresh(), ['channel' => $channel, 'external_reference' => $reference]))->assertRedirect()->assertSessionHasNoErrors();
+    }
+    app(LedgerTransactionProjectionService::class)->rebuild();
+
+    $data = reportData($admin, 'withdrawals');
+
+    expect(reportValue($data, 'gross_savings_withdrawals', 'withdrawal_overview'))->toBe(30000)
+        ->and(reportValue($data, 'gross_wallet_withdrawals', 'withdrawal_overview'))->toBe(15000)
+        ->and(reportValue($data, 'total_savings_balance', 'withdrawal_overview'))->toBe(70000)
+        ->and(reportValue($data, 'total_wallet_balance', 'withdrawal_overview'))->toBe(14400)
+        ->and(reportValue($data, 'wallet_withdrawals_cash', 'withdrawal_overview'))->toBe(10000)
+        ->and(reportValue($data, 'wallet_withdrawals_bank', 'withdrawal_overview'))->toBe(0)
+        ->and(reportValue($data, 'wallet_withdrawals_bank_transfer', 'withdrawal_overview'))->toBe(5000);
+    $payouts = $data['sections']['posted_payouts'];
+    expect($payouts['status'])->toBe('Partial')
+        ->and(collect($payouts['rows'])->map(fn (array $row): array => [$row['source'], $row['paid_via'], $row['gross_withdrawal']])->all())
+        ->toBe([['Wallet', 'Cash (outside app)', '₦100.00'], ['Wallet', 'Bank transfer (outside app)', '₦50.00']]);
+});

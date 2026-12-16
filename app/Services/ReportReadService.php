@@ -28,7 +28,14 @@ use Throwable;
 
 class ReportReadService
 {
-    public const SCHEMA_VERSION = 7;
+    public const SCHEMA_VERSION = 8;
+
+    /** @var list<string> Posting events that pay a withdrawal out of the business; plan-to-wallet transfers move money internally. */
+    private const PAYOUT_EVENT_TYPES = ['cash_withdrawal', 'bank_withdrawal', 'offline_withdrawal'];
+
+    /** @var list<string> Withdrawal overview metric codes, in display order. */
+    private const WITHDRAWAL_OVERVIEW_METRICS = ['gross_savings_withdrawals', 'gross_wallet_withdrawals', 'total_wallet_balance',
+        'total_savings_balance', 'wallet_withdrawals_cash', 'wallet_withdrawals_bank', 'wallet_withdrawals_bank_transfer'];
 
     public function __construct(
         private ResourceScopeService $scope,
@@ -94,7 +101,7 @@ class ReportReadService
                 'reconciliation' => ['primary', 'batch_reconciliation'],
                 'exceptions' => ['primary', 'fee_obligations', 'custody_batches', 'refund_payables'],
                 'plans' => ['primary', 'funding_progress'],
-                'withdrawals' => ['primary', 'posted_payouts'],
+                'withdrawals' => ['primary', 'withdrawal_overview', 'posted_payouts'],
                 default => ['primary'],
             };
             if ($cursor !== null && ! in_array($cursor['section'] ?? 'primary', $allowedSections, true)) {
@@ -316,13 +323,21 @@ class ReportReadService
             }
             if ($code === 'withdrawals') {
                 try {
+                    $sections['withdrawal_overview'] = ['status' => 'Current',
+                        'metrics' => $this->withdrawalOverviewMetrics($customers, $filters, $state, $cutoff),
+                        'rows' => [], 'columns' => [], 'groups' => [], 'total' => null, 'next_cursor' => null,
+                        'reason' => 'Posted ledger movements only, so the state filter does not apply. Withdrawals use the selected period; balances are at the end of it.'];
+                } catch (RuntimeException|QueryException) {
+                    $sections['withdrawal_overview'] = $this->unavailable('Verified savings and wallet withdrawal totals are unavailable.');
+                }
+                try {
                     if (filled($filters['state'] ?? null) && $filters['state'] !== 'posted') {
                         throw new RuntimeException('Only posted withdrawals have payouts.');
                     }
                     $this->requireLedger($state);
                     $spec = $this->postedPayoutSpec($viewer, $customers, $filters, $state, $cutoff);
                     $sections['posted_payouts'] = $this->consume($spec, $filters, $cursor, $binding, $manifest,
-                        'One row per posted payout by business occurrence date. Gross savings debit equals the amount paid plus fees and deductions; compensation and confirmed returns are linked, not netted.',
+                        'One row per posted payout by business occurrence date. Gross debit (savings or wallet) equals the amount paid plus fees and deductions; compensation and confirmed returns are linked, not netted.',
                         $state, 'posted_payouts');
                 } catch (RuntimeException|QueryException $exception) {
                     $sections['posted_payouts'] = $this->unavailable($exception->getMessage() === 'Only posted withdrawals have payouts.'
@@ -789,15 +804,15 @@ class ReportReadService
      */
     private function postedPayoutSpec(User $viewer, EloquentBuilder $customers, array $filters, array $state, CarbonImmutable $cutoff): array
     {
-        foreach ([LedgerAccountCode::CustomerSavingsLiability, LedgerAccountCode::BusinessCash, LedgerAccountCode::PayoutClearing,
-            LedgerAccountCode::FeeIncome, LedgerAccountCode::OtherDeductionDestination] as $account) {
+        foreach ([LedgerAccountCode::CustomerSavingsLiability, LedgerAccountCode::CustomerWalletLiability, LedgerAccountCode::BusinessCash,
+            LedgerAccountCode::PayoutClearing, LedgerAccountCode::FeeIncome, LedgerAccountCode::OtherDeductionDestination] as $account) {
             if (! DB::table('ledger_accounts')->where('code', $account->value)->where('mapping_status', 'mapped')->where('currency', 'NGN')->exists()) {
                 throw new RuntimeException('Payout account mapping unavailable.');
             }
         }
         $lines = DB::table('ledger_entries as entries')->join('ledger_accounts as accounts', 'accounts.id', '=', 'entries.ledger_account_id')
             ->selectRaw("entries.ledger_posting_group_id,
-                SUM(CASE WHEN accounts.code = 'customer_savings_liability_ngn' AND entries.side = 'debit' THEN entries.amount_kobo ELSE 0 END) AS gross,
+                SUM(CASE WHEN accounts.code IN ('customer_savings_liability_ngn', 'customer_wallet_liability_ngn') AND entries.side = 'debit' THEN entries.amount_kobo ELSE 0 END) AS gross,
                 SUM(CASE WHEN accounts.code IN ('business_cash_ngn', 'payout_clearing_ngn', 'business_bank_ngn') AND entries.side = 'credit' THEN entries.amount_kobo ELSE 0 END) AS paid,
                 SUM(CASE WHEN accounts.code IN ('business_cash_ngn', 'payout_clearing_ngn', 'business_bank_ngn') AND entries.side = 'credit' THEN 1 ELSE 0 END) AS paid_lines,
                 SUM(CASE WHEN accounts.code = 'fee_income_ngn' AND entries.side = 'credit' THEN entries.amount_kobo ELSE 0 END) AS fees,
@@ -820,12 +835,18 @@ class ReportReadService
             ->leftJoin('bank_payout_returns as returns', function (JoinClause $join): void {
                 $join->on('returns.bank_payout_attempt_id', '=', 'attempts.id')->whereIn('returns.status', ['posted', 'consumed']);
             })
-            ->whereIn('groups.event_type', WithdrawalPayoutSource::EVENT_TYPES)
+            ->leftJoin('offline_payouts as offline', 'offline.ledger_posting_group_id', '=', 'groups.id')
+            ->whereIn('groups.event_type', self::PAYOUT_EVENT_TYPES)
             ->where('groups.id', '<=', $state['watermark'])->where('groups.committed_at', '<=', $cutoff)
             ->whereBetween(DB::raw('DATE(groups.occurred_on)'), [$filters['from'], $filters['to']])
             ->select('requests.withdrawal_id as reference', 'groups.id as _key', 'customers.customer_id as customer', 'customer_users.name as name',
-                'groups.event_type as rail', 'groups.currency as _currency', 'reversals.reversal_id as _reversal',
+                'groups.currency as _currency', 'reversals.reversal_id as _reversal',
                 'returns.return_reference as _return', 'recoveries.recovery_reference as _recovery')
+            ->selectRaw("CASE requests.source WHEN 'wallet' THEN 'Wallet' WHEN 'plan' THEN 'Savings' ELSE NULL END AS source,
+                CASE WHEN groups.event_type = 'bank_withdrawal' THEN 'Bank (in app)'
+                    WHEN groups.event_type = 'offline_withdrawal' AND offline.channel = 'bank_transfer' THEN 'Bank transfer (outside app)'
+                    WHEN groups.event_type = 'offline_withdrawal' AND offline.channel = 'cash' THEN 'Cash (outside app)'
+                    WHEN groups.event_type = 'cash_withdrawal' THEN 'Cash (in app)' ELSE NULL END AS paid_via")
             ->selectRaw('DATE(groups.occurred_on) AS occurred_on, lines.gross AS gross_withdrawal, lines.paid AS amount_paid,
                 lines.paid_lines AS _paid_lines, lines.fees AS withdrawal_fee, lines.deductions AS withdrawal_deduction')
             ->orderBy('groups.occurred_on')->orderBy('groups.id');
@@ -834,8 +855,8 @@ class ReportReadService
         }
 
         return ['code' => 'posted_payouts', 'query' => $query,
-            'columns' => ['reference' => 'Withdrawal', 'customer' => 'Customer ID', 'name' => 'Customer', 'rail' => 'Rail',
-                'occurred_on' => 'Occurred on', 'gross_withdrawal' => 'Gross savings debit', 'amount_paid' => 'Amount paid',
+            'columns' => ['reference' => 'Withdrawal', 'customer' => 'Customer ID', 'name' => 'Customer', 'source' => 'Source', 'paid_via' => 'Paid via',
+                'occurred_on' => 'Occurred on', 'gross_withdrawal' => 'Gross debit', 'amount_paid' => 'Amount paid',
                 'withdrawal_fee' => 'Withdrawal fee', 'withdrawal_deduction' => 'Deduction', 'compensation' => 'Compensation or return'],
             'money' => ['gross_withdrawal', 'amount_paid', 'withdrawal_fee', 'withdrawal_deduction'], 'counts' => ['posted_payouts' => null],
             'link' => $viewer->user_type !== UserType::Admin || $this->authorization->allows($viewer, AdminPermission::WithdrawalsReview) ? 'withdrawals.show' : null,
@@ -1377,7 +1398,7 @@ class ReportReadService
                 $fees = $this->integer($row['withdrawal_fee']);
                 $deductions = $this->integer($row['withdrawal_deduction']);
                 if ($paid < 1 || $this->integer($row['_paid_lines']) !== 1 || $this->add($paid, $this->add($fees, $deductions)) !== $gross
-                    || $row['_currency'] !== 'NGN' || $row['reference'] === null) {
+                    || $row['_currency'] !== 'NGN' || $row['reference'] === null || $row['source'] === null || $row['paid_via'] === null) {
                     throw new RuntimeException('Posted payout disagrees with its ledger posting.');
                 }
                 $row['compensation'] = $row['_reversal'] ?? $row['_return'] ?? $row['_recovery'] ?? 'None';
@@ -1606,6 +1627,63 @@ class ReportReadService
         }
     }
 
+    /** Posted savings and wallet withdrawal totals for the period, wallet payouts by rail, and balances at the end of the period.
+     *
+     * @param  EloquentBuilder<CustomerProfile>  $customers
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $state
+     * @return list<array<string, mixed>>
+     *
+     * @throws RuntimeException when the ledger is not verified or the totals do not reconcile.
+     */
+    private function withdrawalOverviewMetrics(EloquentBuilder $customers, array $filters, array $state, CarbonImmutable $cutoff): array
+    {
+        $this->requireLedger($state);
+        if (! filled($filters['from'] ?? null) || ! filled($filters['to'] ?? null)) {
+            throw new RuntimeException('Withdrawal overview requires a period.');
+        }
+        $from = (string) $filters['from'];
+        $to = (string) $filters['to'];
+        $payoutEvents = "'".implode("', '", self::PAYOUT_EVENT_TYPES)."'";
+        $events = "'".implode("', '", WithdrawalPayoutSource::EVENT_TYPES)."'";
+        $period = 'DATE(groups.occurred_on) BETWEEN ? AND ?';
+        $walletDebit = "accounts.code = 'customer_wallet_liability_ngn' AND entries.side = 'debit' AND $period";
+        $query = DB::table('ledger_entries as entries')
+            ->join('ledger_posting_groups as groups', 'groups.id', '=', 'entries.ledger_posting_group_id')
+            ->join('ledger_accounts as accounts', 'accounts.id', '=', 'entries.ledger_account_id')
+            ->leftJoin('offline_payouts as offline', 'offline.ledger_posting_group_id', '=', 'groups.id')
+            ->whereIn('entries.customer_profile_id', (clone $customers)->select('id'))
+            ->whereIn('accounts.code', [LedgerAccountCode::CustomerSavingsLiability->value, LedgerAccountCode::CustomerWalletLiability->value])
+            ->where('groups.id', '<=', $state['watermark'])->where('groups.committed_at', '<=', $cutoff)
+            ->whereRaw('DATE(groups.occurred_on) <= ?', [$to])
+            ->selectRaw("
+                    COALESCE(SUM(CASE WHEN accounts.code = 'customer_savings_liability_ngn' AND entries.side = 'debit' AND groups.event_type IN ($events) AND $period THEN entries.amount_kobo ELSE 0 END), 0) AS gross_savings_withdrawals,
+                    COALESCE(SUM(CASE WHEN $walletDebit AND groups.event_type IN ($payoutEvents) THEN entries.amount_kobo ELSE 0 END), 0) AS gross_wallet_withdrawals,
+                    COALESCE(SUM(CASE WHEN accounts.code = 'customer_wallet_liability_ngn' THEN (CASE WHEN entries.side = 'credit' THEN entries.amount_kobo ELSE -entries.amount_kobo END) ELSE 0 END), 0) AS total_wallet_balance,
+                    COALESCE(SUM(CASE WHEN accounts.code = 'customer_savings_liability_ngn' THEN (CASE WHEN entries.side = 'credit' THEN entries.amount_kobo ELSE -entries.amount_kobo END) ELSE 0 END), 0) AS total_savings_balance,
+                    COALESCE(SUM(CASE WHEN $walletDebit AND (groups.event_type = 'cash_withdrawal' OR (groups.event_type = 'offline_withdrawal' AND offline.channel = 'cash')) THEN entries.amount_kobo ELSE 0 END), 0) AS wallet_withdrawals_cash,
+                    COALESCE(SUM(CASE WHEN $walletDebit AND groups.event_type = 'bank_withdrawal' THEN entries.amount_kobo ELSE 0 END), 0) AS wallet_withdrawals_bank,
+                    COALESCE(SUM(CASE WHEN $walletDebit AND groups.event_type = 'offline_withdrawal' AND offline.channel = 'bank_transfer' THEN entries.amount_kobo ELSE 0 END), 0) AS wallet_withdrawals_bank_transfer",
+                [$from, $to, $from, $to, $from, $to, $from, $to, $from, $to]);
+        if (filled($filters['plan'] ?? null)) {
+            $query->whereIn('groups.thrift_plan_id', DB::table('thrift_plans')->where('plan_id', $filters['plan'])->select('id'));
+        }
+        $totals = (array) $query->first();
+        $values = [];
+        foreach (self::WITHDRAWAL_OVERVIEW_METRICS as $code) {
+            $values[$code] = $this->integer($totals[$code] ?? null);
+        }
+        $rails = $this->add($values['wallet_withdrawals_cash'], $this->add($values['wallet_withdrawals_bank'], $values['wallet_withdrawals_bank_transfer']));
+        if ($rails !== $values['gross_wallet_withdrawals']) {
+            throw new RuntimeException('Wallet payout rails disagree with gross wallet withdrawals.');
+        }
+        $codes = filled($filters['plan'] ?? null)
+            ? ['gross_savings_withdrawals', 'total_savings_balance']
+            : self::WITHDRAWAL_OVERVIEW_METRICS;
+
+        return array_map(fn (string $code): array => $this->metric($code, $values[$code], 'NGN'), $codes);
+    }
+
     private function integer(mixed $value): int
     {
         $integer = filter_var($value, FILTER_VALIDATE_INT);
@@ -1628,7 +1706,7 @@ class ReportReadService
     /** @return array<string, mixed> */
     private function metric(string $code, ?int $value, string $unit): array
     {
-        $titles = ['agreed_target' => 'Agreed gross target (estimate)', 'workflow_requests' => 'Workflow requests',
+        $titles = ['agreed_target' => 'Agreed gross target (estimate)', 'workflow_requests' => 'Withdrawal count',
             'plans_total' => 'Plans', 'open_plans' => 'Open plans', 'current_customers' => 'Current non-archived Customers',
             'supported_exceptions' => 'Supported exceptions'];
 

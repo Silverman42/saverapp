@@ -6,7 +6,7 @@ use App\Support\MoneyFormatter;
 
 class MetricDefinitionService
 {
-    public const VERSION = 15;
+    public const VERSION = 16;
 
     /** @var list<string> Dashboard metrics fixed to the business-local today, whatever period is selected. */
     public const TODAY_METRICS = ['customers_registered_today', 'registration_fee_charged_today', 'service_charge_deducted_today', 'deposits_today'];
@@ -33,6 +33,13 @@ class MetricDefinitionService
 
     /** @var array<string, array{title: string, source: string, date_basis: string, definition: string}> */
     private const DEFINITIONS = [
+        'gross_savings_withdrawals' => ['title' => 'Gross savings withdrawals', 'source' => 'ledger', 'date_basis' => 'posted occurrence date in period', 'definition' => 'Savings debited by posted withdrawals in the period, including moves from plans into wallets. Posted only; the state filter does not apply.'],
+        'gross_wallet_withdrawals' => ['title' => 'Gross wallet withdrawals', 'source' => 'ledger', 'date_basis' => 'posted occurrence date in period', 'definition' => 'Wallet balance debited by posted wallet payouts in the period, before fees and deductions. Posted only; the state filter does not apply.'],
+        'total_wallet_balance' => ['title' => 'Total wallet balance', 'source' => 'ledger', 'date_basis' => 'end of period', 'definition' => 'Customer wallet balance at the end of the selected period for the filtered Customers.'],
+        'total_savings_balance' => ['title' => 'Total savings balance', 'source' => 'ledger', 'date_basis' => 'end of period', 'definition' => 'Customer plan savings balance at the end of the selected period for the filtered Customers.'],
+        'wallet_withdrawals_cash' => ['title' => 'Wallet withdrawals (Cash)', 'source' => 'ledger', 'date_basis' => 'posted occurrence date in period', 'definition' => 'Wallet payouts paid in cash, in the app or recorded as paid outside the app.'],
+        'wallet_withdrawals_bank' => ['title' => 'Wallet withdrawals (Bank Transfer – Payment Gateway)', 'source' => 'ledger', 'date_basis' => 'posted occurrence date in period', 'definition' => 'Wallet payouts sent to the Customer’s bank through the payout provider.'],
+        'wallet_withdrawals_bank_transfer' => ['title' => 'Wallet withdrawals (Bank Transfer – Outside App)', 'source' => 'ledger', 'date_basis' => 'posted occurrence date in period', 'definition' => 'Wallet payouts made by bank transfer outside the app and recorded as paid outside platform.'],
         'customers_registered_today' => ['title' => 'Customers registered today', 'source' => 'customer management', 'date_basis' => 'business local today', 'definition' => 'Customer profiles created today in the business timezone within the authorized scope, including archived Customers.'],
         'registration_fee_charged_today' => ['title' => 'Registration fee charged today', 'source' => 'fee obligation entries', 'date_basis' => 'business local today', 'definition' => 'Registration fee assessments plus approved increases, less approved reductions, recorded today. Charged, not cash collected.'],
         'service_charge_deducted_today' => ['title' => 'Service charge deducted today', 'source' => 'fee savings applications', 'date_basis' => 'business local today', 'definition' => 'Plan (page) service charge taken from Customer savings today. Excludes registration and manual fees.'],
@@ -69,7 +76,7 @@ class MetricDefinitionService
         'external_fees_received' => ['title' => 'External fees received', 'source' => 'verified collection fee components', 'date_basis' => 'receipt received date', 'definition' => 'Posted external fee component only; excludes savings principal and does not count gross tender again.'],
         'outstanding_fee_obligations' => ['title' => 'Outstanding fee obligations', 'source' => 'fee obligation entries', 'date_basis' => 'current entry-derived balance', 'definition' => 'Distinct scoped obligations with a positive unpaid balance; not cash received or recognized income.'],
         'outstanding_fees' => ['title' => 'Outstanding fees', 'source' => 'fee obligation entries', 'date_basis' => 'current entry-derived balance', 'definition' => 'Assessed fees plus increases, less reductions, net settlement and waivers. Does not debit Customer savings by itself.'],
-        'gross_withdrawal' => ['title' => 'Gross savings debit', 'source' => 'ledger', 'date_basis' => 'business occurrence date', 'definition' => 'Customer savings debited by posted payouts; equals amount paid plus withdrawal fees and deductions.'],
+        'gross_withdrawal' => ['title' => 'Gross debit', 'source' => 'ledger', 'date_basis' => 'business occurrence date', 'definition' => 'Customer savings or wallet balance debited by posted payouts; equals amount paid plus withdrawal fees and deductions.'],
         'amount_paid' => ['title' => 'Amount paid', 'source' => 'ledger', 'date_basis' => 'business occurrence date', 'definition' => 'Cash delivered or bank transfer sent by posted payouts; returns and compensation are linked separately.'],
         'withdrawal_fee' => ['title' => 'Withdrawal fees', 'source' => 'ledger', 'date_basis' => 'business occurrence date', 'definition' => 'Fees recognized in original payout postings.'],
         'withdrawal_deduction' => ['title' => 'Withdrawal deductions', 'source' => 'ledger', 'date_basis' => 'business occurrence date', 'definition' => 'Non-fee deductions in original payout postings.'],

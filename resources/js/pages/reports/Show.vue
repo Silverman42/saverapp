@@ -6,7 +6,6 @@ import EmptyState from '@/components/EmptyState.vue';
 import FormSheet from '@/components/FormSheet.vue';
 import MoreDetails from '@/components/MoreDetails.vue';
 import PageHeader from '@/components/PageHeader.vue';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,13 +19,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import { index, show, exportMethod as exportReport } from '@/routes/reports';
 import type {
     ReportDefinition,
     ReportFilters,
     ReportResult,
+    ReportSection,
 } from '@/types/reports';
 
 const props = defineProps<{
@@ -66,6 +65,26 @@ const visible = ref<ReportResult | null>(props.report);
 const pending = ref(false);
 const notice = ref('');
 const filters = ref<ReportFilters>({ ...props.filters });
+/** Sections to render; the withdrawal overview tiles join the Results grid rather than a card of their own. */
+const displayedSections = computed<
+    Record<string, ReportSection & { notice?: string }>
+>(() => {
+    const { withdrawal_overview: overview, ...sections } =
+        visible.value?.sections ?? {};
+    if (!overview || !sections.primary) {
+        return sections;
+    }
+
+    return {
+        ...sections,
+        primary: {
+            ...sections.primary,
+            metrics: [...sections.primary.metrics, ...overview.metrics],
+            notice:
+                overview.status === 'Unavailable' ? overview.reason : undefined,
+        },
+    };
+});
 const secondaryTitles: Record<string, string> = {
     primary: 'Results',
     recorded_activity: 'Payments recorded',
@@ -198,11 +217,6 @@ const agentBasisLabels: Record<string, string> = {
     current: 'Customer’s current agent',
     recording: 'Agent who recorded it',
     custody: 'Agent holding the cash',
-};
-const sectionStatusLabels: Record<string, string> = {
-    Partial: 'Partly complete',
-    Unavailable: 'Not available',
-    'Too large': 'Too many results',
 };
 const summaries: Record<string, string> = {
     'customer-summary': 'Each customer’s current savings.',
@@ -551,28 +565,13 @@ function clearSheetFilters(): void {
                     {{ visible.manifest.drill_down_note }}
                 </p>
             </div>
-            <Card v-for="(section, code) in visible.sections" :key="code">
-                <CardHeader
-                    class="flex flex-row flex-wrap items-center justify-between gap-3"
-                >
+            <Card v-for="(section, code) in displayedSections" :key="code">
+                <CardHeader>
                     <CardTitle>{{
                         definition.code === 'fees' && code === 'primary'
                             ? 'Fee activity'
                             : (secondaryTitles[code] ?? humanize(String(code)))
                     }}</CardTitle>
-                    <Badge
-                        v-if="section.status !== 'Current'"
-                        :variant="
-                            statusTone(section.status, {
-                                unavailable: 'warning',
-                                too_large: 'warning',
-                            })
-                        "
-                        >{{
-                            sectionStatusLabels[section.status] ??
-                            section.status
-                        }}</Badge
-                    >
                 </CardHeader>
                 <CardContent class="space-y-5">
                     <p
@@ -583,6 +582,12 @@ function clearSheetFilters(): void {
                         class="text-muted-foreground text-sm"
                     >
                         {{ section.reason }}
+                    </p>
+                    <p
+                        v-if="section.notice"
+                        class="text-muted-foreground text-sm"
+                    >
+                        {{ section.notice }}
                     </p>
                     <div
                         v-if="section.metrics.length"
