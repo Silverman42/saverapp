@@ -10,6 +10,7 @@ use App\Models\CashExecution;
 use App\Models\CashRecovery;
 use App\Models\CollectionReceipt;
 use App\Models\CustomerAssignment;
+use App\Models\CustomerProfile;
 use App\Models\FeeObligation;
 use App\Models\FeeRefund;
 use App\Models\LedgerAccount;
@@ -19,8 +20,8 @@ use App\Services\CashRecoveryService;
 use App\Services\CollectionService;
 use App\Services\FeeConcessionPosition;
 use App\Services\FinancialCashPosition;
+use App\Services\FinancialWorkflowReadService;
 use App\Services\LedgerTransactionProjectionService;
-use App\Services\ReportReadService;
 use App\Services\ReversalCapabilityRegistry;
 use App\Services\StatementPreviewService;
 use App\Services\WithdrawalBalanceService;
@@ -216,8 +217,7 @@ test('business earnings draw requires both direct permissions and excludes custo
     $this->assertDatabaseCount('cash_recoveries', 2);
     $this->assertDatabaseCount('cash_disbursements', 1);
     app(LedgerTransactionProjectionService::class)->rebuild();
-    $report = app(ReportReadService::class)->read($admin, 'withdrawals', ['page_size' => 25, 'group' => '', 'from' => now()->startOfMonth()->toDateString(), 'to' => now()->toDateString()]);
-    $metrics = collect($report['sections']['posted_financial_movements']['metrics'])->keyBy('code');
+    $metrics = collect(app(FinancialWorkflowReadService::class)->activity($admin, CustomerProfile::query()->whereKey($customer->id), [], now()->addSecond()->toDateTimeString())['metrics'])->keyBy('code');
     expect($metrics['gross_withdrawals']['value'])->toBe(30000)->and($metrics['net_cash_payouts']['value'])->toBe(29400)
         ->and($metrics['withdrawal_fees']['value'])->toBe(600);
 });
@@ -268,8 +268,7 @@ test('external fee refund clears only its payable after authenticated exact Cust
         ->and(app(WithdrawalBalanceService::class)->position($customer, $plan)['liability_kobo'])->toBe(70000);
     $this->assertDatabaseCount('cash_disbursements', 1);
     app(LedgerTransactionProjectionService::class)->rebuild();
-    $report = app(ReportReadService::class)->read($customer->user, 'fees', ['page_size' => 25, 'group' => '', 'from' => now()->startOfMonth()->toDateString(), 'to' => now()->toDateString()]);
-    $metrics = collect($report['sections']['posted_financial_movements']['metrics'])->keyBy('code');
+    $metrics = collect(app(FinancialWorkflowReadService::class)->activity($customer->user, CustomerProfile::query()->whereKey($customer->id), [], now()->addSecond()->toDateTimeString())['metrics'])->keyBy('code');
     expect($metrics['external_refund_entitlements']['value'])->toBe(200)->and($metrics['external_refund_payments']['value'])->toBe(200);
     $statement = app(StatementPreviewService::class)->preview($customer->user, $customer, now()->startOfMonth()->toDateString(), now()->toDateString(), 'Africa/Lagos');
     expect($statement['closing_kobo'])->toBe(70000)->and(collect($statement['lines'])->where('type', 'external_refund_payment')->count())->toBe(1);

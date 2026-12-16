@@ -414,6 +414,7 @@ test('independent workflow and plan reports survive a failed ledger source witho
 
     expect(reportValue($withdrawals, 'workflow_requests'))->toBe(1);
     expect($withdrawals['sections']['primary']['rows'][0]['state'])->toBe('pending_review');
+    expect($withdrawals['sections'])->not->toHaveKey('posted_financial_movements');
     expect(json_encode($withdrawals))->not->toContain('PRIVATE-NOTES')->not->toContain('PRIVATE-BANK')->not->toContain('PRIVATE-REASON');
     expect(reportData($fixture[1]->user, 'plans')['sections']['primary']['rows'])->toHaveCount(1);
     expect(reportData($fixture[1]->user, 'contributions')['sections']['primary']['status'])->toBe('Unavailable');
@@ -575,8 +576,10 @@ test('disabled collection owners cannot be bypassed through reports', function (
     $reconciliation = reportData($fixture[0], 'reconciliation');
     expect($reconciliation['sections']['primary']['status'])->toBe('Unavailable');
     expect($reconciliation['sections']['batch_reconciliation']['status'])->toBe('Unavailable');
+    expect($reconciliation['sections'])->not->toHaveKey('posted_financial_movements');
     $fees = reportData($fixture[1]->user, 'fees');
     expect($fees['sections']['primary']['status'])->toBe('Unavailable');
+    expect($fees['sections'])->not->toHaveKey('posted_financial_movements');
     expect($fees['sections']['external_receipts']['status'])->toBe('Unavailable');
 });
 

@@ -314,13 +314,6 @@ class ReportReadService
                     $sections['business_cash'] = $this->unavailable('Verified business cash custody is unavailable.');
                 }
             }
-            if (in_array($code, ['fees', 'withdrawals', 'reconciliation'], true)) {
-                try {
-                    $sections['posted_financial_movements'] = app(FinancialWorkflowReadService::class)->activity($viewer, $customers, $filters, $cutoff->toDateTimeString());
-                } catch (RuntimeException|QueryException) {
-                    $sections['posted_financial_movements'] = $this->unavailable('Verified financial movements for this scope and basis are unavailable.');
-                }
-            }
             if ($code === 'withdrawals') {
                 try {
                     if (filled($filters['state'] ?? null) && $filters['state'] !== 'posted') {
