@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -343,9 +344,14 @@ function lookup(): void {
                                 {{ event.target_reference || '-' }}
                             </td>
                             <td class="p-3">
-                                <Badge variant="outline">{{
-                                    event.outcome
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(event.outcome, {
+                                            succeeded: 'success',
+                                        })
+                                    "
+                                    >{{ event.outcome }}</Badge
+                                >
                                 <p class="text-muted-foreground mt-1 text-xs">
                                     {{ event.severity }}
                                 </p>

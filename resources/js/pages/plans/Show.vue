@@ -52,6 +52,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
+import { statusTone } from "@/lib/status";
 import { dashboard } from "@/routes";
 import { show as showCustomer } from "@/routes/customers";
 import { create as createCustomerPlan } from "@/routes/customers/plans";
@@ -406,15 +407,6 @@ const submitAction = (): void => {
             onFinish: focusActionNotice,
         });
 };
-
-const statusVariant = (
-    status: string,
-): "default" | "secondary" | "destructive" | "outline" => {
-    if (status === "active") return "default";
-    if (status === "paused") return "secondary";
-    if (status === "cancelled") return "destructive";
-    return "outline";
-};
 </script>
 
 <template>
@@ -561,7 +553,7 @@ const statusVariant = (
                 class="flex flex-row flex-wrap items-center justify-between gap-3"
             >
                 <CardTitle>Summary</CardTitle>
-                <Badge :variant="statusVariant(plan.status)">{{
+                <Badge :variant="statusTone(plan.status)">{{
                     plan.status_label
                 }}</Badge>
             </CardHeader>

@@ -20,6 +20,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import { index, show, exportMethod as exportReport } from '@/routes/reports';
 import type {
@@ -545,7 +546,7 @@ function clearSheetFilters(): void {
                         !visible.manifest.drill_down.reconciled
                     "
                     role="status"
-                    class="text-sm font-medium text-amber-700 dark:text-amber-400"
+                    class="text-warning-foreground text-sm font-medium"
                 >
                     {{ visible.manifest.drill_down_note }}
                 </p>
@@ -561,7 +562,12 @@ function clearSheetFilters(): void {
                     }}</CardTitle>
                     <Badge
                         v-if="section.status !== 'Current'"
-                        variant="secondary"
+                        :variant="
+                            statusTone(section.status, {
+                                unavailable: 'warning',
+                                too_large: 'warning',
+                            })
+                        "
                         >{{
                             sectionStatusLabels[section.status] ??
                             section.status

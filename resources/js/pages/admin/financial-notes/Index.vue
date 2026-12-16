@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { amountToneClass, statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -269,14 +270,6 @@ function formatDate(value: string): string {
     });
 }
 
-function progressBadgeVariant(
-    status: ProgressStatus,
-): 'default' | 'secondary' | 'outline' {
-    if (status === 'completed') return 'default';
-    if (status === 'cancelled') return 'secondary';
-    return 'outline';
-}
-
 const textareaClass =
     'border-input bg-card placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/20 aria-invalid:border-destructive min-h-32 w-full rounded-xl border px-3.5 py-2.5 text-base outline-none focus-visible:ring-[3px] md:text-sm';
 </script>
@@ -299,7 +292,9 @@ const textareaClass =
             <Card>
                 <CardContent>
                     <p class="text-muted-foreground text-sm">Credits</p>
-                    <p class="mt-1 text-xl font-medium tabular-nums">
+                    <p
+                        class="text-success mt-1 text-xl font-medium tabular-nums"
+                    >
                         {{ summary.credit }}
                     </p>
                 </CardContent>
@@ -307,7 +302,9 @@ const textareaClass =
             <Card>
                 <CardContent>
                     <p class="text-muted-foreground text-sm">Debits</p>
-                    <p class="mt-1 text-xl font-medium tabular-nums">
+                    <p
+                        class="text-destructive mt-1 text-xl font-medium tabular-nums"
+                    >
                         {{ summary.debit }}
                     </p>
                 </CardContent>
@@ -462,17 +459,13 @@ const textareaClass =
                                 <Badge
                                     :variant="
                                         note.type === 'credit'
-                                            ? 'default'
-                                            : 'secondary'
+                                            ? 'success'
+                                            : 'danger'
                                     "
                                     >{{ note.type_label }}</Badge
                                 >
                                 <Badge
-                                    :variant="
-                                        progressBadgeVariant(
-                                            note.progress_status,
-                                        )
-                                    "
+                                    :variant="statusTone(note.progress_status)"
                                     >{{ note.progress_status_label }}</Badge
                                 >
                                 <Badge v-if="note.category" variant="outline">{{
@@ -487,7 +480,8 @@ const textareaClass =
                             <p class="text-muted-foreground mt-1 text-xs">
                                 {{ formatDate(note.note_date) }}
                                 <span v-if="note.updated_by">
-                                    · Last changed by {{ note.updated_by }}</span
+                                    · Last changed by
+                                    {{ note.updated_by }}</span
                                 >
                                 <template v-if="note.link">
                                     ·
@@ -506,11 +500,7 @@ const textareaClass =
                         >
                             <span
                                 class="font-medium tabular-nums"
-                                :class="
-                                    note.type === 'debit'
-                                        ? 'text-destructive'
-                                        : ''
-                                "
+                                :class="amountToneClass(note.type)"
                                 >{{ note.type === 'debit' ? '-' : '+'
                                 }}{{ note.amount_display }}</span
                             >
@@ -776,7 +766,9 @@ const textareaClass =
 
         <Dialog
             :open="confirming !== null"
-            @update:open="if (!$event && !statusForm.processing) confirming = null;"
+            @update:open="
+                if (!$event && !statusForm.processing) confirming = null;
+            "
         >
             <DialogContent class="sm:max-w-md">
                 <DialogHeader>

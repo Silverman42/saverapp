@@ -37,6 +37,7 @@ import {
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { ShieldCheck } from '@lucide/vue';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -273,11 +274,18 @@ defineOptions({
             <CardHeader><CardTitle>Right now</CardTitle></CardHeader>
             <CardContent class="space-y-3">
                 <div class="flex flex-wrap gap-2">
-                    <Badge variant="outline"
+                    <Badge
+                        :variant="
+                            statusTone(agent.account_state, {
+                                mfa_setup_required: 'warning',
+                            })
+                        "
                         >Account: {{ readable(agent.account_state) }}</Badge
-                    ><Badge variant="secondary"
+                    ><Badge :variant="statusTone(agent.operational_status)"
                         >Status: {{ readable(agent.operational_status) }}</Badge
-                    ><Badge v-if="props.case" variant="outline"
+                    ><Badge
+                        v-if="props.case"
+                        :variant="statusTone(props.case.status)"
                         >Offboarding: {{ readable(props.case.status) }}</Badge
                     >
                 </div>
@@ -357,9 +365,9 @@ defineOptions({
                             <p class="text-sm font-medium">{{ check.label }}</p>
                             <Badge
                                 :variant="
-                                    check.status === 'passed'
-                                        ? 'secondary'
-                                        : 'outline'
+                                    statusTone(check.status, {
+                                        passed: 'success',
+                                    })
                                 "
                                 >{{ readable(check.status) }}</Badge
                             >

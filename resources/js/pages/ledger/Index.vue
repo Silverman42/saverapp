@@ -38,6 +38,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { amountToneClass } from "@/lib/status";
 
 type Transaction = {
     reference: string;
@@ -188,6 +189,14 @@ function money(kobo: number): string {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
     })}`;
+}
+
+function savingsEffectDirection(kobo: number): "credit" | "debit" | null {
+    if (kobo === 0) {
+        return null;
+    }
+
+    return kobo < 0 ? "debit" : "credit";
 }
 </script>
 
@@ -360,9 +369,17 @@ function money(kobo: number): string {
                         {{ result.total }} transactions from
                         {{ filters.from }} to {{ filters.to }} · Net effect on
                         savings
-                        <span class="text-foreground font-medium">{{
-                            money(result.savings_effect_kobo ?? 0)
-                        }}</span>
+                        <span
+                            class="font-medium"
+                            :class="
+                                amountToneClass(
+                                    savingsEffectDirection(
+                                        result.savings_effect_kobo ?? 0,
+                                    ),
+                                ) || 'text-foreground'
+                            "
+                            >{{ money(result.savings_effect_kobo ?? 0) }}</span
+                        >
                     </p>
                     <EmptyState
                         v-if="result.data.length === 0"
@@ -394,7 +411,16 @@ function money(kobo: number): string {
                                 </div>
                                 <div class="flex items-center gap-3">
                                     <div class="text-right text-sm">
-                                        <p class="font-medium">
+                                        <p
+                                            class="font-medium"
+                                            :class="
+                                                amountToneClass(
+                                                    savingsEffectDirection(
+                                                        transaction.savings_effect_kobo,
+                                                    ),
+                                                )
+                                            "
+                                        >
                                             {{
                                                 money(
                                                     transaction.savings_effect_kobo,

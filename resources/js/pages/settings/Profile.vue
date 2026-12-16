@@ -91,7 +91,7 @@ const submitEmailChange = (): void => {
         <p
             v-if="props.status === 'email-change-complete'"
             role="status"
-            class="text-sm font-medium text-green-700"
+            class="text-success text-sm font-medium"
         >
             Your email has changed. Use the new one next time you sign in.
         </p>

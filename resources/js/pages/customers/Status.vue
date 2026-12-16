@@ -29,6 +29,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { statusTone } from '@/lib/status';
 
 type StatusValue = 'active' | 'inactive' | 'restricted' | 'archived';
 
@@ -290,17 +291,27 @@ defineOptions({
                     <div>
                         <dt class="text-muted-foreground">Status</dt>
                         <dd class="mt-1">
-                            <Badge variant="secondary">{{
-                                customer.operational_status_label
-                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(customer.operational_status, {
+                                        restricted: 'danger',
+                                    })
+                                "
+                                >{{ customer.operational_status_label }}</Badge
+                            >
                         </dd>
                     </div>
                     <div>
                         <dt class="text-muted-foreground">Account</dt>
                         <dd class="mt-1">
-                            <Badge variant="outline">{{
-                                customer.account_state_label
-                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(customer.account_state, {
+                                        mfa_setup_required: 'warning',
+                                    })
+                                "
+                                >{{ customer.account_state_label }}</Badge
+                            >
                         </dd>
                     </div>
                     <div>
@@ -314,7 +325,7 @@ defineOptions({
                     class="mt-4 text-sm"
                     :class="
                         customer.current_agent?.is_eligible
-                            ? 'text-emerald-700 dark:text-emerald-300'
+                            ? 'text-success'
                             : 'text-muted-foreground'
                     "
                 >
@@ -400,11 +411,11 @@ defineOptions({
                         </div>
                         <Badge
                             :variant="
-                                check.status === 'passed'
-                                    ? 'outline'
-                                    : check.status === 'blocked'
-                                      ? 'destructive'
-                                      : 'secondary'
+                                statusTone(check.status, {
+                                    passed: 'success',
+                                    blocked: 'warning',
+                                    unavailable: 'warning',
+                                })
                             "
                             >{{ checkLabels[check.status] }}</Badge
                         >

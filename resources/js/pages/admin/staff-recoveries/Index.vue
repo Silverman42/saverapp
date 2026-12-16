@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import {
     decide,
@@ -173,9 +174,11 @@ const formatDate = (value: string | null): string =>
                                     class="text-muted-foreground text-sm capitalize"
                                     >{{ recovery.user.type }}</span
                                 >
-                                <Badge variant="outline" class="capitalize">{{
-                                    label(recovery.state)
-                                }}</Badge>
+                                <Badge
+                                    :variant="statusTone(recovery.state)"
+                                    class="capitalize"
+                                    >{{ label(recovery.state) }}</Badge
+                                >
                             </div>
                             <p class="text-muted-foreground text-xs">
                                 Requested by {{ recovery.requested_by }} on

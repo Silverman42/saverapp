@@ -25,6 +25,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { statusTone } from "@/lib/status";
 import { dashboard } from "@/routes";
 import { start as startCash } from "@/routes/withdrawals/cash";
 import { start as startBank } from "@/routes/withdrawals/bank";
@@ -346,7 +347,7 @@ function submit(): void {
             <CardContent class="grid gap-6">
                 <div class="flex flex-wrap items-center gap-2">
                     <WithdrawalStatusBadge :state="withdrawal.state" />
-                    <Badge v-if="withdrawal.held" variant="outline"
+                    <Badge v-if="withdrawal.held" variant="warning"
                         >On hold<template v-if="withdrawal.hold_reason"
                             >:
                             {{
@@ -617,9 +618,17 @@ function submit(): void {
                                 <span class="font-medium"
                                     >Attempt {{ attempt.number }}</span
                                 >
-                                <Badge variant="secondary">{{
-                                    attempt.status.replaceAll("_", " ")
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(attempt.status, {
+                                            prepared: 'processing',
+                                            submitted: 'processing',
+                                        })
+                                    "
+                                    >{{
+                                        attempt.status.replaceAll("_", " ")
+                                    }}</Badge
+                                >
                                 <span>{{ money(attempt.amount_kobo) }}</span>
                             </div>
                             <Button

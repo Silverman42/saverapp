@@ -6,6 +6,7 @@ import MoreDetails from '@/components/MoreDetails.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { statusTone } from '@/lib/status';
 import { create as createCollection } from '@/routes/customers/collections';
 import type { DashboardSection } from '@/types/dashboard';
 
@@ -34,7 +35,13 @@ const statusLabels: Record<DashboardSection['status'], string> = {
                 <CardTitle :id="`section-${code}`">{{ title }}</CardTitle>
                 <Badge
                     v-if="section.status !== 'Current'"
-                    variant="secondary"
+                    :variant="
+                        statusTone(section.status, {
+                            stale: 'warning',
+                            rebuilding: 'processing',
+                            unavailable: 'danger',
+                        })
+                    "
                     >{{ statusLabels[section.status] }}</Badge
                 >
             </CardHeader>
@@ -171,7 +178,8 @@ const statusLabels: Record<DashboardSection['status'], string> = {
                                         colspan="2"
                                         class="text-muted-foreground p-3"
                                     >
-                                        No customer deposits in the last 30 days.
+                                        No customer deposits in the last 30
+                                        days.
                                     </td>
                                 </tr>
                             </tbody>

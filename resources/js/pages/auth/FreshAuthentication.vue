@@ -50,7 +50,7 @@ const submit = () => {
 
     <form @submit.prevent="submit" class="space-y-6">
         <div
-            class="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400"
+            class="border-warning/40 bg-warning/20 text-warning-foreground rounded-lg border p-3 text-sm"
         >
             <p class="font-medium">High-security area</p>
             <p class="mt-1 text-xs opacity-90">

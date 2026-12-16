@@ -50,6 +50,7 @@ import {
 import DirectoryPanel from '@/components/directory/DirectoryPanel.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -189,45 +190,6 @@ const getInitials = (name: string) => {
     if (parts.length === 0 || !parts[0]) return 'AG';
     if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
-
-const getOperationalBadgeVariant = (status: string) => {
-    switch (status) {
-        case 'active':
-            return 'default';
-        case 'inactive':
-            return 'secondary';
-        default:
-            return 'outline';
-    }
-};
-
-const getAccountBadgeVariant = (state: string) => {
-    switch (state) {
-        case 'active':
-            return 'outline';
-        case 'suspended':
-        case 'deactivated':
-            return 'destructive';
-        default:
-            return 'secondary';
-    }
-};
-
-const getInvitationBadgeVariant = (status: string) => {
-    switch (status) {
-        case 'sent':
-        case 'opened':
-            return 'outline';
-        case 'activated':
-            return 'default';
-        case 'delivery_failed':
-        case 'expired':
-        case 'cancelled':
-            return 'destructive';
-        default:
-            return 'secondary';
-    }
 };
 
 const hasMoreActions = computed(
@@ -469,16 +431,14 @@ const resetAssignmentFilters = (): void => {
                     <div class="min-w-0 space-y-3">
                         <div class="flex flex-wrap gap-2">
                             <Badge
-                                :variant="
-                                    getOperationalBadgeVariant(
-                                        agent.operational_status,
-                                    )
-                                "
+                                :variant="statusTone(agent.operational_status)"
                                 >{{ agent.operational_status_label }}</Badge
                             >
                             <Badge
                                 :variant="
-                                    getAccountBadgeVariant(agent.account_state)
+                                    statusTone(agent.account_state, {
+                                        mfa_setup_required: 'warning',
+                                    })
                                 "
                                 >Account: {{ agent.account_state_label }}</Badge
                             >
@@ -578,7 +538,7 @@ const resetAssignmentFilters = (): void => {
                         </div>
                         <Badge
                             :variant="
-                                ability.check.eligible ? 'default' : 'secondary'
+                                ability.check.eligible ? 'success' : 'inactive'
                             "
                             class="shrink-0"
                             >{{ ability.check.eligible ? 'Yes' : 'No' }}</Badge
@@ -598,9 +558,11 @@ const resetAssignmentFilters = (): void => {
                         Invitation
                         <Badge
                             :variant="
-                                getInvitationBadgeVariant(
-                                    agent.invitation.status,
-                                )
+                                statusTone(agent.invitation.status, {
+                                    sent: 'warning',
+                                    opened: 'warning',
+                                    activated: 'success',
+                                })
                             "
                             >{{ agent.invitation.status_label }}</Badge
                         >
@@ -764,9 +726,9 @@ const resetAssignmentFilters = (): void => {
                     </div>
                     <Badge
                         :variant="
-                            getOperationalBadgeVariant(
-                                customer.operational_status,
-                            )
+                            statusTone(customer.operational_status, {
+                                restricted: 'danger',
+                            })
                         "
                         >{{ customer.operational_status_label }}</Badge
                     >

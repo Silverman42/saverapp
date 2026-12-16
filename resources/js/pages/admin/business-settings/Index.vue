@@ -46,6 +46,7 @@ import type {
     SettingsWorkspace,
 } from "@/types/business-settings";
 import { showToast } from "@/lib/flashToast";
+import { statusTone } from "@/lib/status";
 const props = defineProps<{ settings: SettingsWorkspace; scope: string }>();
 defineOptions({
     layout: {
@@ -575,9 +576,17 @@ function retryOriginal(): void {
                                         {{ item.version }}
                                     </th>
                                     <td class="p-3">
-                                        <Badge variant="outline">{{
-                                            stateLabel(item.state)
-                                        }}</Badge>
+                                        <Badge
+                                            :variant="
+                                                statusTone(item.state, {
+                                                    scheduled: 'warning',
+                                                    propagation_pending:
+                                                        'processing',
+                                                    effective: 'success',
+                                                })
+                                            "
+                                            >{{ stateLabel(item.state) }}</Badge
+                                        >
                                         <p
                                             v-if="item.failure_code"
                                             class="text-muted-foreground mt-1 text-xs"
@@ -680,7 +689,14 @@ function retryOriginal(): void {
                                     {{ check.version }}
                                 </p>
                             </div>
-                            <Badge variant="outline">{{ check.state }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(check.state, {
+                                        ready_to_enable: 'success',
+                                    })
+                                "
+                                >{{ check.state }}</Badge
+                            >
                         </div>
                     </div>
                 </MoreDetails>

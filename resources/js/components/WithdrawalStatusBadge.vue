@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
+import { statusTone } from '@/lib/status';
 
 const props = defineProps<{ state: string }>();
 
@@ -21,11 +22,7 @@ const label = computed(
     () => labels[props.state] ?? props.state.replaceAll('_', ' '),
 );
 const variant = computed(() =>
-    ['rejected', 'cancelled', 'expired', 'payment_failed'].includes(props.state)
-        ? 'outline'
-        : props.state === 'posted'
-          ? 'default'
-          : 'secondary',
+    statusTone(props.state, { approved: 'warning' }),
 );
 </script>
 

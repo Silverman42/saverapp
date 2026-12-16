@@ -21,6 +21,7 @@ import {
     CardDescription,
 } from '@/components/ui/card';
 import { showToast } from '@/lib/flashToast';
+import { statusTone } from '@/lib/status';
 const props = defineProps<{
     customer: {
         reference: string;
@@ -202,9 +203,15 @@ defineOptions({
                         The customer picks their own password.</CardDescription
                     >
                 </div>
-                <Badge variant="secondary" class="capitalize">{{
-                    recovery.state.replaceAll('_', ' ')
-                }}</Badge>
+                <Badge
+                    :variant="
+                        statusTone(recovery.state, {
+                            verification_required: 'warning',
+                        })
+                    "
+                    class="capitalize"
+                    >{{ recovery.state.replaceAll('_', ' ') }}</Badge
+                >
             </CardHeader>
             <CardContent class="space-y-4">
                 <dl class="grid gap-3 text-sm sm:grid-cols-3">

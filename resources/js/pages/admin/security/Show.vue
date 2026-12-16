@@ -23,6 +23,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
+import type { StatusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -143,6 +145,9 @@ function submit(): void {
         onNetworkError: clear,
     });
 }
+function caseStateTone(state: string): StatusTone {
+    return statusTone(state, { open: 'warning', investigating: 'processing' });
+}
 function label(state: string): string {
     return state === 'ClosedNoAction' ? 'Closed, no action' : state;
 }
@@ -209,7 +214,7 @@ function label(state: string): string {
                         <Badge variant="secondary">{{
                             currentCase.severity
                         }}</Badge
-                        ><Badge variant="outline">{{
+                        ><Badge :variant="caseStateTone(currentCase.state)">{{
                             label(currentCase.state)
                         }}</Badge>
                     </div>
@@ -306,9 +311,10 @@ function label(state: string): string {
                                             .replaceAll('_', ' ')
                                     }}
                                 </h3>
-                                <Badge variant="outline">{{
-                                    label(entry.facts.state)
-                                }}</Badge>
+                                <Badge
+                                    :variant="caseStateTone(entry.facts.state)"
+                                    >{{ label(entry.facts.state) }}</Badge
+                                >
                             </div>
                             <p class="text-muted-foreground mt-0.5 text-xs">
                                 {{

@@ -548,8 +548,8 @@ const submitPublish = async (): Promise<void> => {
                                             <Badge
                                                 :variant="
                                                     rule.is_active
-                                                        ? 'default'
-                                                        : 'secondary'
+                                                        ? 'success'
+                                                        : 'inactive'
                                                 "
                                                 >{{
                                                     rule.is_active
@@ -622,8 +622,8 @@ const submitPublish = async (): Promise<void> => {
                                             <Badge
                                                 :variant="
                                                     rule.is_active
-                                                        ? 'default'
-                                                        : 'secondary'
+                                                        ? 'success'
+                                                        : 'inactive'
                                                 "
                                                 >{{
                                                     rule.is_active

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import { close, index, open, reopen } from '@/routes/admin/financial-periods';
 
@@ -301,9 +302,9 @@ function submitTransition(): void {
                             <span class="font-medium">{{ period.month }}</span>
                             <Badge
                                 :variant="
-                                    period.status === 'open'
-                                        ? 'default'
-                                        : 'secondary'
+                                    statusTone(period.status, {
+                                        open: 'success',
+                                    })
                                 "
                                 class="capitalize"
                                 >{{ period.status }}</Badge

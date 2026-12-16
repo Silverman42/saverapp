@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -190,22 +191,6 @@ const getInitials = (name: string): string => {
         ? `${parts[0][0]}${parts.at(-1)?.[0] ?? ''}`.toUpperCase()
         : (parts[0]?.slice(0, 2).toUpperCase() ?? 'AG');
 };
-const getOperationalBadgeVariant = (
-    status: string,
-): 'default' | 'secondary' | 'outline' =>
-    status === 'active'
-        ? 'default'
-        : status === 'inactive'
-          ? 'secondary'
-          : 'outline';
-const getAccountBadgeVariant = (
-    state: string | null,
-): 'default' | 'secondary' | 'destructive' | 'outline' =>
-    state === 'active'
-        ? 'outline'
-        : ['suspended', 'deactivated'].includes(state ?? '')
-          ? 'destructive'
-          : 'secondary';
 </script>
 
 <template>
@@ -301,23 +286,21 @@ const getAccountBadgeVariant = (
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <Badge
-                            :variant="
-                                getOperationalBadgeVariant(
-                                    agent.operational_status,
-                                )
-                            "
+                            :variant="statusTone(agent.operational_status)"
                             >{{ agent.operational_status_label }}</Badge
                         >
                         <Badge
                             v-if="agent.account_state !== 'active'"
                             :variant="
-                                getAccountBadgeVariant(agent.account_state)
+                                statusTone(agent.account_state, {
+                                    mfa_setup_required: 'warning',
+                                })
                             "
                             >{{ agent.account_state_label }}</Badge
                         >
                         <Badge
                             v-if="!agent.eligibility.is_eligible"
-                            variant="outline"
+                            variant="warning"
                             >Can't take new customers</Badge
                         >
                     </div>

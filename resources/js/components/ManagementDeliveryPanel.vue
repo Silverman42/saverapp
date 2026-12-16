@@ -12,6 +12,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { statusTone } from '@/lib/status';
 import { index as customerDelivery } from '@/routes/customers/delivery';
 import { index as agentDelivery } from '@/routes/agents/delivery';
 
@@ -164,9 +165,11 @@ function date(value: string): string {
                             <span class="font-medium capitalize"
                                 >{{ item.purpose.replaceAll('_', ' ') }} ·
                                 {{ item.channel }}</span
-                            ><Badge variant="outline" class="capitalize">{{
-                                item.status.replaceAll('_', ' ')
-                            }}</Badge>
+                            ><Badge
+                                :variant="statusTone(item.status)"
+                                class="capitalize"
+                                >{{ item.status.replaceAll('_', ' ') }}</Badge
+                            >
                         </div>
                         <p class="text-muted-foreground">
                             {{ date(item.effective_at)

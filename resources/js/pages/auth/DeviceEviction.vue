@@ -105,10 +105,10 @@ const formatTime = (isoString: string): string => {
 
         <!-- Advisory Banner -->
         <div
-            class="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-200"
+            class="border-warning/40 bg-warning/20 text-warning-foreground flex items-start gap-3 rounded-lg border p-4 text-sm"
         >
             <ShieldAlert
-                class="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
+                class="text-warning-foreground mt-0.5 size-5 shrink-0"
             />
             <div class="space-y-1">
                 <p class="font-medium">

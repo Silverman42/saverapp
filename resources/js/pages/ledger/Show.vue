@@ -18,6 +18,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { amountToneClass, statusTone } from "@/lib/status";
 import {
     preview as previewReversal,
     store as submitReversal,
@@ -92,6 +93,16 @@ const title = computed(() => {
     const words = type.replaceAll("_", " ");
     return words.charAt(0).toUpperCase() + words.slice(1);
 });
+const savingsEffectDirection = computed(() => {
+    const effect = props.transaction.savings_effect_kobo;
+
+    if (effect === 0) {
+        return null;
+    }
+
+    return effect < 0 ? "debit" : "credit";
+});
+
 const correctionOpen = ref(false);
 const reasonCategories: Array<[string, string]> = [
     ["duplicate_posting", "Recorded twice"],
@@ -223,13 +234,24 @@ function money(kobo: number): string {
                                     : "Added to savings"
                             }}
                         </p>
-                        <p class="mt-1 text-3xl font-semibold">
+                        <p
+                            class="mt-1 text-3xl font-semibold"
+                            :class="amountToneClass(savingsEffectDirection)"
+                        >
                             {{ money(transaction.savings_effect_kobo) }}
                         </p>
                     </div>
-                    <Badge variant="secondary">{{
-                        statusLabel[transaction.status] ?? transaction.status
-                    }}</Badge>
+                    <Badge
+                        :variant="
+                            statusTone(transaction.status, {
+                                reversed: 'danger',
+                            })
+                        "
+                        >{{
+                            statusLabel[transaction.status] ??
+                            transaction.status
+                        }}</Badge
+                    >
                 </div>
                 <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div>

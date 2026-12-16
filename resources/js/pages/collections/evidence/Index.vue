@@ -7,6 +7,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -111,9 +112,14 @@ function filter(): void {
                                 <span class="text-sm font-medium">{{
                                     money(proof.amount_kobo)
                                 }}</span>
-                                <Badge variant="secondary">{{
-                                    proof.status
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(proof.status, {
+                                            consumed: 'inactive',
+                                        })
+                                    "
+                                    >{{ proof.status }}</Badge
+                                >
                                 <ChevronRight
                                     class="text-muted-foreground size-4"
                                 />

@@ -115,10 +115,15 @@ function date(value: string): string {
                     <Badge variant="secondary">{{
                         categoryLabels[visible.category] ?? visible.category
                     }}</Badge
-                    ><Badge v-if="visible.action_required">Needs action</Badge
+                    ><Badge v-if="visible.action_required" variant="warning"
+                        >Needs action</Badge
                     ><Badge
                         v-if="visible.visibility !== 'current'"
-                        variant="outline"
+                        :variant="
+                            visible.visibility === 'expired'
+                                ? 'danger'
+                                : 'inactive'
+                        "
                         >{{
                             visible.visibility === 'expired'
                                 ? 'Action expired'

@@ -52,6 +52,7 @@ import {
 import { create as createRecovery } from '@/routes/admin/staff-recoveries';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -337,9 +338,10 @@ const stateLabels: Record<string, string> = {
             <template #actions>
                 <Badge
                     :variant="
-                        admin.account_state === 'active'
-                            ? 'default'
-                            : 'secondary'
+                        statusTone(admin.account_state, {
+                            mfa_setup: 'warning',
+                            mfa_setup_required: 'warning',
+                        })
                     "
                 >
                     {{
@@ -393,7 +395,7 @@ const stateLabels: Record<string, string> = {
 
         <div
             v-if="admin.restrictions.length > 0"
-            class="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300"
+            class="border-warning/40 bg-warning/20 text-warning-foreground rounded-xl border p-4 text-sm"
         >
             <div class="flex items-start gap-3">
                 <AlertTriangle class="mt-0.5 size-4 shrink-0" />
@@ -485,12 +487,12 @@ const stateLabels: Record<string, string> = {
                         </Label>
                         <span
                             v-if="grants.includes(item.name)"
-                            class="shrink-0 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+                            class="text-success shrink-0 text-xs font-medium"
                             >Adding</span
                         >
                         <span
                             v-else-if="revocations.includes(item.name)"
-                            class="shrink-0 text-xs font-medium text-rose-600 dark:text-rose-400"
+                            class="text-destructive shrink-0 text-xs font-medium"
                             >Removing</span
                         >
                     </div>
@@ -631,9 +633,7 @@ const stateLabels: Record<string, string> = {
                         </div>
                         <Badge
                             :variant="
-                                entry.action === 'grant'
-                                    ? 'default'
-                                    : 'destructive'
+                                entry.action === 'grant' ? 'success' : 'danger'
                             "
                             >{{
                                 entry.action === 'grant' ? 'Given' : 'Removed'
@@ -738,11 +738,7 @@ const stateLabels: Record<string, string> = {
 
                     <div class="space-y-3 text-sm">
                         <div v-if="grants.length > 0">
-                            <p
-                                class="font-medium text-emerald-600 dark:text-emerald-400"
-                            >
-                                Adding
-                            </p>
+                            <p class="text-success font-medium">Adding</p>
                             <ul class="mt-1 list-disc space-y-0.5 pl-5">
                                 <li v-for="g in grants" :key="g">
                                     {{ permissionLabel(g) }}
@@ -750,11 +746,7 @@ const stateLabels: Record<string, string> = {
                             </ul>
                         </div>
                         <div v-if="revocations.length > 0">
-                            <p
-                                class="font-medium text-rose-600 dark:text-rose-400"
-                            >
-                                Removing
-                            </p>
+                            <p class="text-destructive font-medium">Removing</p>
                             <ul class="mt-1 list-disc space-y-0.5 pl-5">
                                 <li v-for="r in revocations" :key="r">
                                     {{ permissionLabel(r) }}

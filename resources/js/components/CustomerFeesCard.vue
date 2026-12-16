@@ -2,6 +2,8 @@
 import MoreDetails from '@/components/MoreDetails.vue';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { statusTone } from '@/lib/status';
+import type { StatusTone } from '@/lib/status';
 
 export type FeeHistoryEntry = {
     type: string;
@@ -58,6 +60,11 @@ defineProps<{
     planFees: PlanFeeObligation[];
 }>();
 
+const feeObligationToneOverrides: Record<string, StatusTone> = {
+    waived: 'success',
+    partially_settled_and_waived: 'success',
+};
+
 const entryLabel = (type: string): string => type.replaceAll('_', ' ');
 </script>
 
@@ -95,7 +102,16 @@ const entryLabel = (type: string): string => type.replaceAll('_', ' ');
                                     >due</span
                                 >
                             </p>
-                            <Badge variant="outline" class="mt-1">
+                            <Badge
+                                :variant="
+                                    statusTone(
+                                        feeSnapshot.obligation
+                                            .obligation_status,
+                                        feeObligationToneOverrides,
+                                    )
+                                "
+                                class="mt-1"
+                            >
                                 {{
                                     feeSnapshot.obligation
                                         .obligation_status_label ?? 'No fee due'
@@ -204,9 +220,18 @@ const entryLabel = (type: string): string => type.replaceAll('_', ' ');
                                     >due</span
                                 >
                             </p>
-                            <Badge variant="outline" class="mt-1">{{
-                                obligation.status_label ?? 'Unavailable'
-                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(
+                                        obligation.status,
+                                        feeObligationToneOverrides,
+                                    )
+                                "
+                                class="mt-1"
+                                >{{
+                                    obligation.status_label ?? 'Unavailable'
+                                }}</Badge
+                            >
                         </div>
                     </div>
                     <p

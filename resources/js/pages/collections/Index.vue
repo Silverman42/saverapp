@@ -17,6 +17,8 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
+import type { StatusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -125,6 +127,13 @@ function applyFilters(): void {
         }),
     );
 }
+
+const slotToneOverrides: Record<string, StatusTone> = {
+    missed: 'danger',
+    catch_up: 'warning',
+    advance_covered: 'success',
+    service_interrupted: 'danger',
+};
 </script>
 
 <template>
@@ -361,9 +370,13 @@ function applyFilters(): void {
                             </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
-                            <Badge variant="secondary" class="capitalize">{{
-                                slot.status.replaceAll('-', ' ')
-                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(slot.status, slotToneOverrides)
+                                "
+                                class="capitalize"
+                                >{{ slot.status.replaceAll('-', ' ') }}</Badge
+                            >
                             <Button
                                 v-if="
                                     viewer_type === 'agent' &&

@@ -5,6 +5,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import {
     index as batchesIndex,
@@ -61,9 +62,17 @@ defineOptions({
                                 >
                             </span>
                             <span class="flex items-center gap-2">
-                                <Badge variant="secondary" class="capitalize">{{
-                                    batch.status.replaceAll('_', ' ')
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(batch.status, {
+                                            open: 'processing',
+                                        })
+                                    "
+                                    class="capitalize"
+                                    >{{
+                                        batch.status.replaceAll('_', ' ')
+                                    }}</Badge
+                                >
                                 <ChevronRight
                                     class="text-muted-foreground size-4"
                                 />

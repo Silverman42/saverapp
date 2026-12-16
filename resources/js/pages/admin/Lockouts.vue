@@ -382,9 +382,7 @@ const restrictionState = (lock: LockItem): string => {
                             </p>
                         </div>
                         <Badge
-                            :variant="
-                                lock.is_active ? 'destructive' : 'secondary'
-                            "
+                            :variant="lock.is_active ? 'danger' : 'inactive'"
                             >{{ restrictionState(lock) }}</Badge
                         >
                         <Button

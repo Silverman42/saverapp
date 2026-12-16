@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { statusTone } from "@/lib/status";
 import {
     Select,
     SelectContent,
@@ -556,9 +557,11 @@ function runCauseAction(action: CauseAction): void {
                 class="flex flex-row flex-wrap items-center justify-between gap-3"
             >
                 <CardTitle>Summary</CardTitle>
-                <Badge variant="secondary" class="capitalize">{{
-                    label(batch.status)
-                }}</Badge>
+                <Badge
+                    :variant="statusTone(batch.status, { open: 'processing' })"
+                    class="capitalize"
+                    >{{ label(batch.status) }}</Badge
+                >
             </CardHeader>
             <CardContent class="space-y-3">
                 <div class="grid gap-3 sm:grid-cols-3">
@@ -671,9 +674,17 @@ function runCauseAction(action: CauseAction): void {
                                 <span class="font-medium capitalize">{{
                                     label(item.kind)
                                 }}</span>
-                                <Badge variant="outline" class="capitalize">{{
-                                    label(item.status)
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(item.status, {
+                                            open: 'warning',
+                                            unresolved: 'warning',
+                                            investigating: 'processing',
+                                        })
+                                    "
+                                    class="capitalize"
+                                    >{{ label(item.status) }}</Badge
+                                >
                             </p>
                             <p class="mt-1">{{ money(item.amount_kobo) }}</p>
                             <p
@@ -943,7 +954,13 @@ function runCauseAction(action: CauseAction): void {
                             <span class="font-medium">{{ cause.title }}</span>
                             <Badge
                                 v-if="cause.item"
-                                variant="outline"
+                                :variant="
+                                    statusTone(cause.item.status, {
+                                        open: 'warning',
+                                        unresolved: 'warning',
+                                        investigating: 'processing',
+                                    })
+                                "
                                 class="capitalize"
                                 >{{ label(cause.item.status) }}</Badge
                             >

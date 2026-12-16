@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useProtectedWorkspace } from '@/composables/useProtectedWorkspace';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import { index, show } from '@/routes/admin/audit';
 import type { AuditDetail } from '@/types/audit';
@@ -98,9 +99,13 @@ const technicalFacts = computed(() => ({
                             event.summary.event_type
                         }}</CardTitle>
                         <div class="flex flex-wrap gap-2">
-                            <Badge variant="outline">{{
-                                event.summary.outcome
-                            }}</Badge
+                            <Badge
+                                :variant="
+                                    statusTone(event.summary.outcome, {
+                                        succeeded: 'success',
+                                    })
+                                "
+                                >{{ event.summary.outcome }}</Badge
                             ><Badge variant="secondary">{{
                                 event.summary.severity
                             }}</Badge

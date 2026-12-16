@@ -5,6 +5,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { amountToneClass } from "@/lib/status";
 import { dashboard } from "@/routes";
 import {
     index as customersIndex,
@@ -172,9 +173,9 @@ const payoutHref = createWithdrawal.url(props.customer.id, {
                         <p
                             class="font-medium tabular-nums"
                             :class="
-                                row.amount_kobo < 0
-                                    ? 'text-foreground'
-                                    : 'text-emerald-700 dark:text-emerald-400'
+                                amountToneClass(
+                                    row.amount_kobo < 0 ? 'debit' : 'credit',
+                                )
                             "
                         >
                             {{ row.amount_kobo < 0 ? "−" : "+"

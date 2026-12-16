@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     cancel as cancelInvitation,
     correctEmail as correctInvitationEmail,
@@ -93,7 +94,15 @@ const submitCancel = (): void => {
             </div>
             <div class="flex items-center gap-2">
                 <Badge
-                    :variant="invitation.is_expired ? 'destructive' : 'outline'"
+                    :variant="
+                        invitation.is_expired
+                            ? 'danger'
+                            : statusTone(invitation.status, {
+                                  sent: 'warning',
+                                  opened: 'warning',
+                                  activated: 'success',
+                              })
+                    "
                     class="capitalize"
                 >
                     {{

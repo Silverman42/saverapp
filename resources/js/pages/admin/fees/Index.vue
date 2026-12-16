@@ -54,6 +54,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import InputError from '@/components/InputError.vue';
 import FeeSavingsApplicationDialog from '@/components/FeeSavingsApplicationDialog.vue';
 import { showToast } from '@/lib/flashToast';
+import { statusTone } from '@/lib/status';
 
 type Obligation = {
     id: number;
@@ -821,7 +822,7 @@ async function submitAction(): Promise<void> {
                             </p>
                         </template>
                         <template v-else>
-                            <Badge variant="secondary" class="mt-2"
+                            <Badge variant="inactive" class="mt-2"
                                 >Not available</Badge
                             >
                             <p class="text-muted-foreground mt-2 text-xs">
@@ -844,7 +845,7 @@ async function submitAction(): Promise<void> {
                             </p>
                         </template>
                         <template v-else>
-                            <Badge variant="secondary" class="mt-2"
+                            <Badge variant="inactive" class="mt-2"
                                 >Not available</Badge
                             >
                             <p class="text-muted-foreground mt-2 text-xs">
@@ -1253,9 +1254,16 @@ async function submitAction(): Promise<void> {
                                     }}
                                 </td>
                                 <td class="px-4 py-3">
-                                    <Badge variant="outline">{{
-                                        obligation.status_label
-                                    }}</Badge>
+                                    <Badge
+                                        :variant="
+                                            statusTone(obligation.status, {
+                                                waived: 'success',
+                                                partially_settled_and_waived:
+                                                    'success',
+                                            })
+                                        "
+                                        >{{ obligation.status_label }}</Badge
+                                    >
                                 </td>
                                 <td class="px-4 py-3 text-right">
                                     <div

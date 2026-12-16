@@ -26,6 +26,7 @@ import type {
     PaymentEvidence,
 } from '@/types/collection-evidence';
 import { showToast } from '@/lib/flashToast';
+import { statusTone } from '@/lib/status';
 
 const props = defineProps<{
     customer: {
@@ -238,9 +239,16 @@ function filesChanged(event: Event): void {
                 <p class="font-medium">
                     {{ money(proof.amount_kobo) }} · {{ proof.method_label }}
                 </p>
-                <Badge variant="secondary">{{
-                    proof.consumed ? 'Already used' : statusLabels[proof.status]
-                }}</Badge>
+                <Badge
+                    :variant="
+                        proof.consumed ? 'inactive' : statusTone(proof.status)
+                    "
+                    >{{
+                        proof.consumed
+                            ? 'Already used'
+                            : statusLabels[proof.status]
+                    }}</Badge
+                >
             </div>
             <p class="text-muted-foreground text-xs">
                 Paid {{ proof.received_date }}

@@ -16,6 +16,7 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import { computed } from 'vue';
 import {
     Select,
@@ -115,10 +116,15 @@ defineOptions({
             </CardHeader>
             <CardContent class="space-y-4">
                 <div class="flex flex-wrap gap-2">
-                    <Badge variant="secondary">{{
+                    <Badge :variant="statusTone(agent.operational_status)">{{
                         statusLabel(agent.operational_status)
                     }}</Badge>
-                    <Badge variant="outline"
+                    <Badge
+                        :variant="
+                            statusTone(agent.account_state, {
+                                mfa_setup_required: 'warning',
+                            })
+                        "
                         >Account: {{ readable(agent.account_state) }}</Badge
                     >
                 </div>

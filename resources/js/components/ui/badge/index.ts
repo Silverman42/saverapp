@@ -16,6 +16,16 @@ export const badgeVariants = cva(
          "border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
         outline:
           "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+        success:
+          "border-success/20 bg-success/10 text-success",
+        danger:
+          "border-destructive/20 bg-destructive/10 text-destructive",
+        warning:
+          "border-warning/40 bg-warning/20 text-warning-foreground",
+        processing:
+          "border-primary/20 bg-primary/10 text-accent-foreground",
+        inactive:
+          "border-border bg-muted text-muted-foreground",
       },
     },
     defaultVariants: {

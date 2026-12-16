@@ -110,7 +110,7 @@ const money = (kobo: number): string =>
                                 >{{ slot.date }}
                                 <Badge
                                     v-if="slot.is_advance"
-                                    variant="outline"
+                                    variant="success"
                                     class="ml-2"
                                     >Paid early</Badge
                                 ></span

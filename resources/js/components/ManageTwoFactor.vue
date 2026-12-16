@@ -141,18 +141,11 @@ const cancelReplacement = (): void => {
         <div class="divide-border divide-y rounded-xl border">
             <div class="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div class="flex min-w-0 items-start gap-3">
-                    <ShieldCheck
-                        class="mt-0.5 size-5 shrink-0 text-green-600 dark:text-green-400"
-                    />
+                    <ShieldCheck class="text-success mt-0.5 size-5 shrink-0" />
                     <div>
                         <p class="flex items-center gap-2 text-sm font-medium">
                             Authenticator app
-                            <Badge
-                                variant="outline"
-                                class="border-green-600/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                            >
-                                On
-                            </Badge>
+                            <Badge variant="success"> On </Badge>
                         </p>
                         <p class="text-muted-foreground mt-0.5 text-xs">
                             You also need a code before some important actions.
@@ -194,11 +187,9 @@ const cancelReplacement = (): void => {
                 <Alert
                     v-if="isLowCodes"
                     variant="destructive"
-                    class="border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-200"
+                    class="border-warning/40 bg-warning/20 text-warning-foreground"
                 >
-                    <AlertTriangle
-                        class="size-4 text-amber-600 dark:text-amber-400"
-                    />
+                    <AlertTriangle class="text-warning-foreground size-4" />
                     <AlertTitle class="text-sm font-semibold"
                         >You are running low</AlertTitle
                     >
@@ -416,7 +407,7 @@ const cancelReplacement = (): void => {
                         >
                             <Check
                                 v-if="copiedNewCodes"
-                                class="mr-1.5 size-3.5 text-green-500"
+                                class="text-success mr-1.5 size-3.5"
                             />
                             <Copy v-else class="mr-1.5 size-3.5" />
                             {{ copiedNewCodes ? 'Copied' : 'Copy' }}
@@ -554,7 +545,7 @@ const cancelReplacement = (): void => {
                         >
                             <Check
                                 v-if="copiedNewCodes"
-                                class="mr-1.5 size-3.5 text-green-500"
+                                class="text-success mr-1.5 size-3.5"
                             />
                             <Copy v-else class="mr-1.5 size-3.5" />
                             {{ copiedNewCodes ? 'Copied' : 'Copy' }}

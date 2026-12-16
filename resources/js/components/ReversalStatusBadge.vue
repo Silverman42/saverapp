@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
+import { statusTone } from '@/lib/status';
 
 const props = defineProps<{ state: string }>();
 
@@ -15,15 +16,8 @@ const labels: Record<string, string> = {
 const label = computed(
     () => labels[props.state] ?? props.state.replaceAll('_', ' '),
 );
-const variant = computed(() =>
-    ['rejected', 'cancelled'].includes(props.state)
-        ? 'outline'
-        : props.state.startsWith('approved')
-          ? 'default'
-          : 'secondary',
-);
 </script>
 
 <template>
-    <Badge :variant="variant">{{ label }}</Badge>
+    <Badge :variant="statusTone(state)">{{ label }}</Badge>
 </template>

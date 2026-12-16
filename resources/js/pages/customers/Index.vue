@@ -26,6 +26,7 @@ import {
     show as customersShow,
 } from '@/routes/customers';
 import { dashboard } from '@/routes';
+import { statusTone } from '@/lib/status';
 
 type Customer = {
     id: string;
@@ -197,32 +198,6 @@ const getInitials = (name: string): string => {
         ? `${parts[0][0]}${parts.at(-1)?.[0] ?? ''}`.toUpperCase()
         : (parts[0]?.slice(0, 2).toUpperCase() ?? 'CU');
 };
-
-const getOperationalBadgeVariant = (
-    status: string,
-): 'default' | 'secondary' | 'destructive' | 'outline' => {
-    const variants: Record<
-        string,
-        'default' | 'secondary' | 'destructive' | 'outline'
-    > = {
-        active: 'default',
-        inactive: 'secondary',
-        restricted: 'destructive',
-        archived: 'destructive',
-    };
-
-    return variants[status] ?? 'outline';
-};
-
-const getAccountBadgeVariant = (
-    state: string | null,
-): 'default' | 'secondary' | 'destructive' | 'outline' => {
-    return state === 'active'
-        ? 'outline'
-        : ['suspended', 'deactivated'].includes(state ?? '')
-          ? 'destructive'
-          : 'secondary';
-};
 </script>
 
 <template>
@@ -353,8 +328,9 @@ const getAccountBadgeVariant = (
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <Badge
                                     :variant="
-                                        getOperationalBadgeVariant(
+                                        statusTone(
                                             customer.operational_status,
+                                            { restricted: 'danger' },
                                         )
                                     "
                                     >{{
@@ -364,9 +340,9 @@ const getAccountBadgeVariant = (
                                 <Badge
                                     v-if="customer.account_state !== 'active'"
                                     :variant="
-                                        getAccountBadgeVariant(
-                                            customer.account_state,
-                                        )
+                                        statusTone(customer.account_state, {
+                                            mfa_setup_required: 'warning',
+                                        })
                                     "
                                     >{{ customer.account_state_label }}</Badge
                                 >

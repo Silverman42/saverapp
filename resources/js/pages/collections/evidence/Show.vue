@@ -30,6 +30,7 @@ import { index as collections } from '@/routes/collections';
 import { create } from '@/routes/customers/collections';
 import type { PaymentEvidence } from '@/types/collection-evidence';
 import { showToast } from '@/lib/flashToast';
+import { statusTone } from '@/lib/status';
 
 const props = defineProps<{
     evidence: PaymentEvidence;
@@ -315,11 +316,18 @@ async function download(id: number): Promise<void> {
                 class="flex flex-row flex-wrap items-center justify-between gap-3"
             >
                 <CardTitle>{{ evidence.method_label }}</CardTitle>
-                <Badge variant="secondary">{{
-                    evidence.consumed
-                        ? 'Used for a payment'
-                        : statusLabels[evidence.status]
-                }}</Badge>
+                <Badge
+                    :variant="
+                        evidence.consumed
+                            ? 'inactive'
+                            : statusTone(evidence.status)
+                    "
+                    >{{
+                        evidence.consumed
+                            ? 'Used for a payment'
+                            : statusLabels[evidence.status]
+                    }}</Badge
+                >
             </CardHeader>
             <CardContent class="space-y-5 text-sm">
                 <div>
@@ -341,7 +349,10 @@ async function download(id: number): Promise<void> {
                             {{ evidence.method_reference }}
                         </dd>
                     </div>
-                    <div v-if="evidence.source_attestation" class="sm:col-span-2">
+                    <div
+                        v-if="evidence.source_attestation"
+                        class="sm:col-span-2"
+                    >
                         <dt class="text-muted-foreground">Note from sender</dt>
                         <dd class="mt-1 whitespace-pre-line">
                             {{ evidence.source_attestation }}
@@ -511,7 +522,7 @@ async function download(id: number): Promise<void> {
                                 >
                                 <span
                                     v-if="field.status === 'match'"
-                                    class="inline-flex items-center gap-1 text-green-700 dark:text-green-400"
+                                    class="text-success inline-flex items-center gap-1"
                                     ><CircleCheck class="size-3.5" />
                                     Matches</span
                                 >

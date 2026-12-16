@@ -18,6 +18,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import { cancel, show, retry, hold } from '@/routes/financial-artifacts';
 const props = defineProps<{
@@ -150,7 +151,15 @@ function submitHold(): void {
                             `Status: ${statusLabel}`
                         }}
                     </p>
-                    <Badge variant="secondary">{{ statusLabel }}</Badge>
+                    <Badge
+                        :variant="
+                            statusTone(artifact.status, {
+                                queued: 'warning',
+                                ready: 'success',
+                            })
+                        "
+                        >{{ statusLabel }}</Badge
+                    >
                 </div>
 
                 <dl class="grid gap-4 sm:grid-cols-3">

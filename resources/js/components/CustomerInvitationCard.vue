@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     cancel as cancelInvitation,
     correctEmail as correctEmailInvitation,
@@ -106,23 +107,6 @@ const submitCancelInvitation = (): void => {
         },
     });
 };
-
-const getInvitationBadgeVariant = (
-    status: string,
-): 'default' | 'secondary' | 'destructive' | 'outline' => {
-    switch (status) {
-        case 'activated':
-            return 'default';
-        case 'opened':
-        case 'sent':
-            return 'secondary';
-        case 'expired':
-        case 'cancelled':
-            return 'destructive';
-        default:
-            return 'outline';
-    }
-};
 </script>
 
 <template>
@@ -131,7 +115,15 @@ const getInvitationBadgeVariant = (
             class="flex flex-row flex-wrap items-center justify-between gap-3"
         >
             <CardTitle class="text-base">Account invite</CardTitle>
-            <Badge :variant="getInvitationBadgeVariant(invitation.status)">
+            <Badge
+                :variant="
+                    statusTone(invitation.status, {
+                        sent: 'warning',
+                        opened: 'warning',
+                        activated: 'success',
+                    })
+                "
+            >
                 {{ invitation.status_label }}
             </Badge>
         </CardHeader>

@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import {
     index as customersIndex,
@@ -185,11 +186,7 @@ const decisionText: Record<
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <Badge
-                                :variant="
-                                    item.status === 'verified'
-                                        ? 'default'
-                                        : 'secondary'
-                                "
+                                :variant="statusTone(item.status)"
                                 class="capitalize"
                                 >{{ item.status.replaceAll('_', ' ') }}</Badge
                             >

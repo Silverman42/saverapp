@@ -18,6 +18,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -99,14 +100,6 @@ const resetFilters = (): void => {
     Object.assign(filterForm, { search: '', account_state: '', per_page: 15 });
     applyFilters();
 };
-const getBadgeVariant = (
-    state: string,
-): 'default' | 'secondary' | 'destructive' | 'outline' =>
-    state === 'active'
-        ? 'default'
-        : ['suspended', 'deactivated'].includes(state)
-          ? 'destructive'
-          : 'secondary';
 const stateLabels: Record<string, string> = {
     active: 'Active',
     invited: 'Invited',
@@ -233,7 +226,14 @@ const openInvite = (): void => {
                                 </p>
                             </div>
                         </div>
-                        <Badge :variant="getBadgeVariant(admin.account_state)">
+                        <Badge
+                            :variant="
+                                statusTone(admin.account_state, {
+                                    mfa_setup: 'warning',
+                                    mfa_setup_required: 'warning',
+                                })
+                            "
+                        >
                             {{ stateLabel(admin.account_state) }}
                         </Badge>
                         <Button variant="outline" size="sm" as-child>

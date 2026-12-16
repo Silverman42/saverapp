@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { statusTone } from '@/lib/status';
+import type { StatusTone } from '@/lib/status';
 import {
     Select,
     SelectContent,
@@ -132,6 +134,13 @@ function saveAnnotation(): void {
         );
     }
 }
+
+const slotToneOverrides: Record<string, StatusTone> = {
+    missed: 'danger',
+    catch_up: 'warning',
+    advance_covered: 'success',
+    service_interrupted: 'danger',
+};
 </script>
 
 <template>
@@ -177,7 +186,11 @@ function saveAnnotation(): void {
             collections are reconciled; then a new page can start.
         </p>
 
-        <p v-if="settling" role="status" class="bg-muted rounded-xl p-4 text-sm">
+        <p
+            v-if="settling"
+            role="status"
+            class="bg-muted rounded-xl p-4 text-sm"
+        >
             This page has ended, so a new page can start now. It closes on its
             own once its savings reach the wallet and back-office checks are
             cleared.
@@ -188,7 +201,7 @@ function saveAnnotation(): void {
                 class="flex flex-row flex-wrap items-center justify-between gap-3"
             >
                 <CardTitle>Progress</CardTitle>
-                <Badge variant="secondary" class="capitalize">{{
+                <Badge :variant="statusTone(card.status)" class="capitalize">{{
                     card.status
                 }}</Badge>
             </CardHeader>
@@ -275,12 +288,16 @@ function saveAnnotation(): void {
                             </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            <Badge v-if="slot.advance" variant="outline"
+                            <Badge v-if="slot.advance" variant="success"
                                 >Paid early</Badge
                             >
-                            <Badge variant="secondary" class="capitalize">{{
-                                slot.status
-                            }}</Badge>
+                            <Badge
+                                :variant="
+                                    statusTone(slot.status, slotToneOverrides)
+                                "
+                                class="capitalize"
+                                >{{ slot.status }}</Badge
+                            >
                             <Button
                                 v-if="can_record && slot.remaining_kobo > 0"
                                 type="button"

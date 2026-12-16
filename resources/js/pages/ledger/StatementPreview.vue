@@ -28,6 +28,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { amountToneClass, statusTone } from '@/lib/status';
 
 type StatementLine = {
     reference: string;
@@ -131,6 +132,14 @@ function money(kobo: number): string {
         },
     )}`;
 }
+
+function savingsEffectDirection(kobo: number): 'credit' | 'debit' | null {
+    if (kobo === 0) {
+        return null;
+    }
+
+    return kobo < 0 ? 'debit' : 'credit';
+}
 </script>
 
 <template>
@@ -206,7 +215,16 @@ function money(kobo: number): string {
                             <p class="text-muted-foreground text-sm">
                                 Change in period
                             </p>
-                            <p class="mt-1 text-xl font-semibold">
+                            <p
+                                class="mt-1 text-xl font-semibold"
+                                :class="
+                                    amountToneClass(
+                                        savingsEffectDirection(
+                                            preview.activity_kobo ?? 0,
+                                        ),
+                                    )
+                                "
+                            >
                                 {{ money(preview.activity_kobo ?? 0) }}
                             </p>
                         </div>
@@ -342,9 +360,17 @@ function money(kobo: number): string {
                                     ></span
                                 >
                             </div>
-                            <span class="text-sm font-medium">{{
-                                money(line.savings_effect_kobo)
-                            }}</span>
+                            <span
+                                class="text-sm font-medium"
+                                :class="
+                                    amountToneClass(
+                                        savingsEffectDirection(
+                                            line.savings_effect_kobo,
+                                        ),
+                                    )
+                                "
+                                >{{ money(line.savings_effect_kobo) }}</span
+                            >
                         </li>
                     </ul>
                     <MoreDetails label="About this statement">
@@ -382,9 +408,20 @@ function money(kobo: number): string {
                                 >{{ statement.issued_at }}</span
                             >
                         </div>
-                        <Badge variant="secondary" class="capitalize">{{
+                        <Badge
+                            :variant="
+                                statement.superseded
+                                    ? 'inactive'
+                                    : statusTone(statement.status, {
+                                          queued: 'warning',
+                                          ready: 'success',
+                                      })
+                            "
+                            class="capitalize"
+                            >{{
                             statement.superseded ? 'Replaced' : statement.status
-                        }}</Badge>
+                        }}</Badge
+                        >
                     </li>
                 </ul>
             </CardContent>

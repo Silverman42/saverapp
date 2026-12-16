@@ -20,6 +20,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { statusTone } from '@/lib/status';
 import { dashboard } from '@/routes';
 import {
     index,
@@ -203,7 +204,7 @@ const money = (amount: number): string => `NGN ${(amount / 100).toFixed(2)}`;
                                 {{ kindLabel(execution.kind) }} ·
                                 {{ money(execution.amount_kobo) }}
                             </p>
-                            <Badge variant="secondary">{{
+                            <Badge :variant="statusTone(execution.status)">{{
                                 statusLabel(execution.status)
                             }}</Badge>
                         </div>
@@ -442,7 +443,7 @@ const money = (amount: number): string => `NGN ${(amount / 100).toFixed(2)}`;
             "
         >
             <div v-if="selected" class="grid gap-6">
-                <Badge variant="secondary">{{
+                <Badge :variant="statusTone(selected.status)">{{
                     statusLabel(selected.status)
                 }}</Badge>
                 <form

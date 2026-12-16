@@ -462,14 +462,18 @@ function date(value: string): string {
                                         </template>
                                         <Badge
                                             v-if="notice.action_required"
-                                            variant="default"
+                                            variant="warning"
                                             >Needs action</Badge
                                         >
                                         <Badge
                                             v-if="
                                                 notice.visibility !== 'current'
                                             "
-                                            variant="outline"
+                                            :variant="
+                                                notice.visibility === 'expired'
+                                                    ? 'danger'
+                                                    : 'inactive'
+                                            "
                                             >{{
                                                 notice.visibility === 'expired'
                                                     ? 'Action expired'

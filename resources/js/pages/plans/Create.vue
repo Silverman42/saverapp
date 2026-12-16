@@ -708,7 +708,7 @@ const submit = (): void => {
                 </p>
                 <p
                     v-if="!previewIsCurrent"
-                    class="text-sm text-amber-700 dark:text-amber-400"
+                    class="text-warning-foreground text-sm"
                 >
                     You changed the details. Preview the plan again before you
                     create it.

@@ -51,7 +51,7 @@ const summaries: Record<string, string> = {
                             >{{ report.title }}</Link
                         ></CardTitle
                     >
-                    <Badge v-if="report.code === 'fees'" variant="secondary"
+                    <Badge v-if="report.code === 'fees'" variant="inactive"
                         >Not available yet</Badge
                     >
                 </CardHeader>

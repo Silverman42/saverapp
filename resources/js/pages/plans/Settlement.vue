@@ -187,7 +187,7 @@ function submit(): void {
                     <p
                         v-if="preview.termination_fee.insufficient_savings"
                         role="status"
-                        class="text-sm text-amber-700 dark:text-amber-400"
+                        class="text-warning-foreground text-sm"
                     >
                         The savings are not enough to pay this fee. To close the
                         plan, record a fee payment or waive the fee.

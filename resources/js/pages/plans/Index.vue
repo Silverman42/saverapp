@@ -20,6 +20,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { statusTone } from '@/lib/status';
 import type { PlanPostedActivity } from '@/types/plan-posted-activity';
 import type { PlanSavings } from '@/types/plan-savings';
 import type { PlanFeeHistory } from '@/types/plan-fee-history';
@@ -146,15 +147,6 @@ const clearSheetFilters = (): void => {
 
 const planUrl = (id: string): string =>
     showPlan(id, { query: { directory: props.directory_context } }).url;
-
-const statusVariant = (
-    status: string,
-): 'default' | 'secondary' | 'destructive' | 'outline' => {
-    if (status === 'active') return 'default';
-    if (status === 'paused') return 'secondary';
-    if (status === 'cancelled') return 'destructive';
-    return 'outline';
-};
 </script>
 
 <template>
@@ -429,7 +421,7 @@ const statusVariant = (
                                 </td>
                                 <td class="px-3 py-4">
                                     <Badge
-                                        :variant="statusVariant(plan.status)"
+                                        :variant="statusTone(plan.status)"
                                         >{{ plan.status_label }}</Badge
                                     >
                                 </td>

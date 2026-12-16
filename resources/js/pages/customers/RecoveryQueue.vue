@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { statusTone } from '@/lib/status';
 defineProps<{
     recoveries: {
         data: Array<{
@@ -53,7 +54,14 @@ defineOptions({
                             <p class="font-medium">
                                 {{ recovery.customer_reference }}
                             </p>
-                            <Badge variant="secondary" class="mt-1 capitalize">
+                            <Badge
+                                :variant="
+                                    statusTone(recovery.state, {
+                                        verification_required: 'warning',
+                                    })
+                                "
+                                class="mt-1 capitalize"
+                            >
                                 {{ recovery.state.replaceAll('_', ' ') }}
                             </Badge>
                         </div>

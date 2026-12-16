@@ -147,7 +147,7 @@ function onStateChange(value: unknown): void {
                             </p>
                             <div class="flex flex-wrap items-center gap-2 pt-1">
                                 <WithdrawalStatusBadge :state="item.state" />
-                                <Badge v-if="item.held" variant="outline"
+                                <Badge v-if="item.held" variant="warning"
                                     >On hold<template v-if="item.hold_reason"
                                         >:
                                         {{

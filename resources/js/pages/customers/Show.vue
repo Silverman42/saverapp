@@ -49,6 +49,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { statusTone } from "@/lib/status";
 import { dashboard } from "@/routes";
 import { create as createCustomerPlan } from "@/routes/customers/plans";
 import { create as createCollection } from "@/routes/customers/collections";
@@ -245,36 +246,6 @@ const getInitials = (name: string): string => {
     }
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
-
-const getOperationalBadgeVariant = (
-    status: string,
-): "default" | "secondary" | "destructive" | "outline" => {
-    switch (status) {
-        case "active":
-            return "default";
-        case "inactive":
-            return "secondary";
-        case "restricted":
-        case "archived":
-            return "destructive";
-        default:
-            return "outline";
-    }
-};
-
-const getAccountBadgeVariant = (
-    state: string,
-): "default" | "secondary" | "destructive" | "outline" => {
-    switch (state) {
-        case "active":
-            return "outline";
-        case "suspended":
-        case "deactivated":
-            return "destructive";
-        default:
-            return "secondary";
-    }
-};
 </script>
 
 <template>
@@ -388,13 +359,19 @@ const getAccountBadgeVariant = (
             <div class="flex flex-wrap items-center gap-2">
                 <Badge
                     :variant="
-                        getOperationalBadgeVariant(customer.operational_status)
+                        statusTone(customer.operational_status, {
+                            restricted: 'danger',
+                        })
                     "
                 >
                     {{ customer.operational_status_label }}
                 </Badge>
                 <Badge
-                    :variant="getAccountBadgeVariant(customer.account_state)"
+                    :variant="
+                        statusTone(customer.account_state, {
+                            mfa_setup_required: 'warning',
+                        })
+                    "
                 >
                     Account: {{ customer.account_state_label }}
                 </Badge>
@@ -491,7 +468,7 @@ const getAccountBadgeVariant = (
                         <div
                             v-else
                             role="status"
-                            class="flex items-start gap-3 rounded-xl bg-amber-500/10 p-4 text-sm text-amber-600 dark:text-amber-400"
+                            class="bg-warning/20 text-warning-foreground flex items-start gap-3 rounded-xl p-4 text-sm"
                         >
                             <AlertCircle class="mt-0.5 size-4 shrink-0" />
                             <div>
@@ -540,9 +517,16 @@ const getAccountBadgeVariant = (
                                         }}
                                     </p>
                                 </div>
-                                <Badge variant="secondary">{{
-                                    customer.plans.current_plan.status_label
-                                }}</Badge>
+                                <Badge
+                                    :variant="
+                                        statusTone(
+                                            customer.plans.current_plan.status,
+                                        )
+                                    "
+                                    >{{
+                                        customer.plans.current_plan.status_label
+                                    }}</Badge
+                                >
                             </div>
                             <div v-else class="text-sm">
                                 <p class="font-medium">No open plan</p>
@@ -933,7 +917,12 @@ const getAccountBadgeVariant = (
                                             </p>
                                         </div>
                                         <Badge
-                                            variant="outline"
+                                            :variant="
+                                                statusTone(
+                                                    slave.operational_status,
+                                                    { restricted: 'danger' },
+                                                )
+                                            "
                                             class="capitalize"
                                             >{{
                                                 slave.operational_status
