@@ -307,6 +307,27 @@ test('full controlled receipt correction releases slots and preserves original c
     expect(app(CollectionReadService::class)->position($customer)['liability_kobo'])->toBe(0);
 });
 
+test('receipt correction is refused when Customer-wide available savings cannot absorb removing it', function (): void {
+    config()->set(['collections.enabled' => true, 'collections.receipt_corrections_enabled' => true]);
+    [$agent, $customer, $assignment, $plan, $date] = collectionFixture(1);
+    $payload = collectionPayload($customer, $assignment, $plan, $date, '2000.00');
+    $payload['preview_fingerprint'] = app(CollectionService::class)->preview($agent, $customer, $payload)['preview_fingerprint'];
+    $receipt = app(CollectionService::class)->record($agent, $customer, $payload);
+    LedgerAccount::query()->where('code', LedgerAccountCode::UnappliedFunds->value)->update(['mapping_status' => 'mapped']);
+    $original = LedgerPostingGroup::findOrFail($receipt->savings_posting_group_id);
+    $other = collectionFixturePlan($agent, $customer, 'PLN-TEST-002', $date, ruleVersion: 2);
+    expect(app(CollectionReversalOwner::class)->preview($original, $customer, false))->toBeArray();
+
+    DB::table('withdrawal_reservations')->insert(['customer_profile_id' => $customer->id, 'thrift_plan_id' => $other->id, 'source' => 'plan',
+        'owner_reference' => 'WDL-OTHER-PLAN', 'gross_amount_kobo' => 100000, 'status' => 'live', 'version' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    $before = receiptReversalAuthorityRows();
+
+    expect(fn () => app(CollectionReversalOwner::class)->preview($original, $customer, false))
+        ->toThrow(ConflictHttpException::class, 'Resolve dependent reservations or payouts');
+    expect(receiptReversalAuthorityRows())->toEqual($before)
+        ->and(app(CollectionReadService::class)->position($customer)['available_kobo'])->toBe(100000);
+});
+
 require_once __DIR__.'/../FeeFixtures.php';
 
 test('mixed savings and fee receipt correction reclassifies full tender and restores the unpaid fee without moving cash', function (): void {

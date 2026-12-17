@@ -25,6 +25,7 @@ use App\Services\PlanFundingReadService;
 use App\Services\ReportReadService;
 use App\Services\ReversalService;
 use App\Services\ThriftPlanService;
+use App\Services\WithdrawalBalanceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -748,6 +749,27 @@ test('advance full funding completes once before the final date and repeated com
     expect($plan->slots()->orderBy('ordinal')->get()->map->getAttributes()->all())->toBe($slots)
         ->and(DB::table('withdrawal_requests')->count())->toBe(0)
         ->and(DB::table('withdrawal_reservations')->count())->toBe(0);
+});
+
+test('an automatic savings fee is not applied beyond the savings held by its own plan', function (): void {
+    config()->set('collections.enabled', true);
+    [$agent, $customer, $assignment, $first, $date] = collectionFixture(1);
+    LedgerAccount::query()->update(['mapping_status' => 'mapped']);
+    $service = app(CollectionService::class);
+    $data = collectionPayload($customer, $assignment, $first, $date, '2000.00');
+    $data['preview_fingerprint'] = $service->preview($agent, $customer, $data)['preview_fingerprint'];
+    $service->record($agent, $customer, $data);
+    $second = collectionFixturePlan($agent, $customer, 'PLN-TEST-002', $date, slotAmountKobo: 50000, feeAmountKobo: 80000, ruleVersion: 2);
+    $data = collectionPayload($customer->fresh(), $assignment->fresh(), $second, $date, '500.00');
+    $data['preview_fingerprint'] = $service->preview($agent, $customer->fresh(), $data)['preview_fingerprint'];
+    $service->record($agent, $customer->fresh(), $data);
+
+    $obligation = DB::table('fee_obligations')->where('source_id', 'PLN-TEST-002')->sole();
+    expect(DB::table('fee_obligation_entries')->where('fee_obligation_id', $obligation->id)->where('entry_type', 'assessment')->sum('amount_kobo'))->toBe(80000)
+        ->and(DB::table('fee_obligation_entries')->where('fee_obligation_id', $obligation->id)->where('entry_type', 'settlement')->count())->toBe(0)
+        ->and(LedgerPostingGroup::query()->where('event_type', 'savings_fee_application')->count())->toBe(0)
+        ->and(app(WithdrawalBalanceService::class)->position($customer, $second)['cycle_available_kobo'])->toBe(50000)
+        ->and(app(CollectionReadService::class)->position($customer)['liability_kobo'])->toBe(250000);
 });
 
 test('a pending correction cannot remove original funded slots through an unsupported release row', function (): void {

@@ -103,7 +103,7 @@ class CollectionReversalOwner implements ReversalOwnerContract
         }
         $balance = $plan === null ? app(CollectionReadService::class)->position($customer, $forUpdate)
             : app(WithdrawalBalanceService::class)->position($customer, $plan, $forUpdate);
-        if ($receipt->savings_amount_kobo > 0 && ($balance['cycle_available_kobo'] ?? 0) < max(0, $receipt->savings_amount_kobo - ($feeEffect['savings_refund_kobo'] ?? 0))) {
+        if ($receipt->savings_amount_kobo > 0 && min($balance['available_kobo'], $balance['cycle_available_kobo'] ?? 0) < max(0, $receipt->savings_amount_kobo - ($feeEffect['savings_refund_kobo'] ?? 0))) {
             throw new ConflictHttpException('Resolve dependent reservations or payouts before removing this receipt.');
         }
         $feeComponents = DB::table('collection_fee_components')->where('collection_receipt_id', $receipt->id)->orderBy('id')->get();

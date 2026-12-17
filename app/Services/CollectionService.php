@@ -556,7 +556,7 @@ class CollectionService
             $obligation->setRelation('entries', $obligation->entries()->lockForUpdate()->get());
             $outstanding = $obligation->outstandingAmountKobo();
             if ($outstanding > 0 && $obligation->assessedAmountKobo() > $assessedBefore
-                && $this->balances->position($customer, true)['available_kobo'] >= $outstanding) {
+                && $this->availableForPlanFee($customer, $plan) >= $outstanding) {
                 $this->feeLedger->postFee(new LedgerPostingCommand(
                     FeeLedgerPostingType::SavingsFeeApplication, 'collection-apply-'.$receipt->id,
                     'fee_application', (string) $receipt->id, 'NGN', $actor, $customer->id,
@@ -569,6 +569,17 @@ class CollectionService
                 ));
             }
         }
+    }
+
+    /**
+     * Savings a plan fee may draw on: the plan's own cycle savings, capped by the Customer-wide available balance,
+     * so applying it can neither leave the cycle negative nor spend savings held by another plan.
+     */
+    private function availableForPlanFee(CustomerProfile $customer, ThriftPlan $plan): int
+    {
+        $position = app(WithdrawalBalanceService::class)->position($customer, $plan, true);
+
+        return min($position['available_kobo'], $position['cycle_available_kobo']);
     }
 
     /** @param list<array{obligation_id: int, amount_kobo: int, outstanding_kobo: int, fee_snapshot_id: int, latest_entry_id: mixed}> $feeItems */
