@@ -1,7 +1,10 @@
 <?php
 
+use App\Enums\AdminPermission;
+use App\Models\AuditEvent;
 use App\Models\CollectionBatch;
 use App\Models\CollectionReceipt;
+use App\Models\User;
 use App\Services\BusinessSettings;
 use App\Services\BusinessSettingsCatalogue;
 use App\Services\CollectionService;
@@ -86,4 +89,77 @@ test('a batch created before close times were captured still closes at the end o
     $this->travelTo(CarbonImmutable::parse($fixture[4], 'Africa/Lagos')->addDay());
     $this->artisan('collections:freeze-batches')->assertSuccessful();
     expect($batch->fresh()->status)->toBe('ready_for_review');
+});
+
+function reconciliationManager(): User
+{
+    $admin = User::factory()->admin()->create();
+    $admin->givePermissionTo(AdminPermission::ReconciliationManage);
+
+    return $admin;
+}
+
+test('a reconciliation manager closes an open cash batch early and later cash that day goes into a new batch', function (): void {
+    config()->set('collections.enabled', true);
+    useCashBatchCutoff('18:00');
+    $fixture = collectionFixture(2);
+    $batch = recordCashAt('10:00', $fixture)->batch;
+    $admin = reconciliationManager();
+
+    $this->travelTo(CarbonImmutable::parse($fixture[4].' 13:00', 'Africa/Lagos'));
+    $this->actingAs($admin)->post(route('collection-batches.close', $batch), [
+        'batch_version' => $batch->version, 'reason' => 'Mid-day cash count.', 'confirmed' => true,
+    ])->assertRedirect(route('collection-batches.show', $batch))->assertSessionHasNoErrors();
+
+    $closed = $batch->fresh();
+    expect($closed->status)->toBe('ready_for_review')
+        ->and($closed->frozen_at->toIso8601String())->toBe(now()->toIso8601String())
+        ->and($closed->version)->toBe($batch->version + 1);
+    $audit = AuditEvent::query()->where('event_type', 'collection.batch_frozen')->where('target_id', $batch->id)->sole();
+    expect($audit->actor_id)->toBe($admin->id)->and($audit->payload['operation'])->toBe('manual_close');
+
+    $late = recordCashAt('14:00', $fixture)->batch;
+    expect($late->id)->not->toBe($batch->id)->and($late->revision)->toBe(2)->and($late->status)->toBe('open');
+});
+
+test('closing a batch early is refused when it is stale, already frozen or not cash', function (string $case): void {
+    config()->set('collections.enabled', true);
+    $batch = recordCashAt('10:00', collectionFixture(2))->batch;
+    $version = $batch->version;
+    match ($case) {
+        'stale version' => $version++,
+        'already frozen' => CollectionBatch::query()->whereKey($batch->id)->update(['status' => 'ready_for_review']),
+        'not cash' => CollectionBatch::query()->whereKey($batch->id)->update(['method_identity' => 'method-1']),
+    };
+    $statusBefore = $batch->fresh()->status;
+
+    $this->actingAs(reconciliationManager())->postJson(route('collection-batches.close', $batch), [
+        'batch_version' => $version, 'reason' => 'Mid-day cash count.', 'confirmed' => true,
+    ])->assertConflict();
+
+    expect($batch->fresh()->status)->toBe($statusBefore);
+})->with(['stale version', 'already frozen', 'not cash']);
+
+test('closing a batch early requires the reconciliation permission', function (): void {
+    config()->set('collections.enabled', true);
+    [$agent] = $fixture = collectionFixture(2);
+    $batch = recordCashAt('10:00', $fixture)->batch;
+
+    $this->actingAs($agent)->postJson(route('collection-batches.close', $batch), [
+        'batch_version' => $batch->version, 'reason' => 'Mid-day cash count.', 'confirmed' => true,
+    ])->assertForbidden();
+
+    expect($batch->fresh()->status)->toBe('open');
+});
+
+test('closing a batch early requires a reason and confirmation', function (): void {
+    config()->set('collections.enabled', true);
+    $batch = recordCashAt('10:00', collectionFixture(2))->batch;
+
+    $this->actingAs(reconciliationManager())->postJson(route('collection-batches.close', $batch), ['batch_version' => $batch->version])
+        ->assertUnprocessable()->assertJsonValidationErrors([
+            'reason' => 'The reason field is required.', 'confirmed' => 'The confirmed field is required.',
+        ]);
+
+    expect($batch->fresh()->status)->toBe('open');
 });

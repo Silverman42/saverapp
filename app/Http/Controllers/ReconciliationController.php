@@ -230,6 +230,46 @@ class ReconciliationController extends Controller
         return redirect()->route('collection-batches.show', $batch);
     }
 
+    /**
+     * Stop an open cash batch collecting before its captured closing time so it can be remitted and reviewed now.
+     * Cash recorded later that day goes into a new late-additions batch, as it does after the scheduled freeze.
+     */
+    public function close(CollectionBatch $batch, Request $request, AuthorizationService $auth): RedirectResponse
+    {
+        if (! $auth->allows($request->user(), AdminPermission::ReconciliationManage)) {
+            throw new AuthorizationException;
+        }
+        $data = $request->validate([
+            'batch_version' => ['required', 'integer', 'min:1'],
+            'reason' => ['required', 'string', 'min:1', 'max:500'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        app(PlatformGuard::class)->transaction('financial', function () use ($batch, $request, $data): void {
+            $current = CollectionBatch::query()->whereKey($batch->id)->lockForUpdate()->firstOrFail();
+            if ($current->method_identity !== 'cash') {
+                throw new ConflictHttpException('Only cash batches can be closed early.');
+            }
+            if ($current->status !== 'open' || $current->version !== (int) $data['batch_version']) {
+                throw new ConflictHttpException('Batch changed or is no longer collecting.');
+            }
+            $current->status = 'ready_for_review';
+            $current->frozen_at = now();
+            $current->version++;
+            $current->save();
+            AuditEvent::record('collection.batch_frozen', CollectionBatch::class, $current->id,
+                (string) $current->id, ['operation' => 'manual_close', 'agent_profile_id' => $current->agent_profile_id,
+                    'received_date' => $current->received_date, 'revision' => $current->revision,
+                    'version' => $current->version, 'reason' => trim($data['reason'])], $request->user(),
+                context: ['executor' => self::class, 'required_permission' => 'reconciliation.manage',
+                    'source_version' => $current->version, 'correlation_reference' => 'batch:'.$current->id.':'.$current->version]
+            );
+        }, attempts: 3);
+
+        Toast::success('Batch closed', 'The batch stopped collecting and is ready for remittance and review.');
+
+        return redirect()->route('collection-batches.show', $batch);
+    }
+
     public function review(CollectionBatch $batch, Request $request, AuthorizationService $auth,
         CollectionReadService $collections): RedirectResponse
     {

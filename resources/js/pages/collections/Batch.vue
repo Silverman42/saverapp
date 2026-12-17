@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/select";
 import { dashboard } from "@/routes";
 import {
+    close as closeBatch,
     index as batchesIndex,
     review as reviewBatch,
 } from "@/routes/collection-batches";
@@ -81,6 +82,7 @@ type Batch = {
     cash_handoff_allowed: boolean;
     settlement_pending: boolean;
     custody_account_code: string;
+    method_identity: string;
     timezone: string;
 };
 const props = defineProps<{
@@ -148,6 +150,11 @@ const review = useForm({
     reason: "",
     confirmed: false,
 });
+const closing = useForm({
+    batch_version: props.batch.version,
+    reason: "",
+    confirmed: false,
+});
 const resolution = useForm({
     batch_version: props.batch.version,
     reason: "",
@@ -179,6 +186,7 @@ watch(
     (version) => {
         remittance.batch_version = version;
         review.batch_version = version;
+        closing.batch_version = version;
         resolution.batch_version = version;
         reopening.batch_version = version;
         investigation.batch_version = version;
@@ -188,7 +196,7 @@ watch(
     },
 );
 
-type BatchAction = "handoff" | "review" | "report";
+type BatchAction = "close" | "handoff" | "review" | "report";
 type IssueAction = "progress" | "close" | "resolve" | "withdraw" | "reopen";
 const batchSheet = ref<BatchAction | null>(null);
 const issueSheet = ref<{ action: IssueAction; item: Exception } | null>(null);
@@ -216,6 +224,14 @@ const batchActions = computed(() => {
 
     if (
         props.can_manage &&
+        props.batch.status === "open" &&
+        props.batch.method_identity === "cash"
+    ) {
+        actions.push({ key: "close", label: "Close batch now" });
+    }
+
+    if (
+        props.can_manage &&
         props.batch.cash_handoff_allowed &&
         isWorkable.value
     ) {
@@ -240,6 +256,11 @@ const batchSheetTitles: Record<
     BatchAction,
     { title: string; description: string }
 > = {
+    close: {
+        title: "Close batch now",
+        description:
+            "Stop this batch collecting so you can confirm cash and review it now.",
+    },
     handoff: {
         title: "Confirm cash",
         description: "Record cash an agent handed over to you.",
@@ -275,6 +296,11 @@ const closeIssueSheet = (): void => {
 
 function confirmRemittance(): void {
     remittance.post(storeRemittance.url(props.batch.id), {
+        onSuccess: closeBatchSheet,
+    });
+}
+function submitClose(): void {
+    closing.post(closeBatch.url(props.batch.id), {
         onSuccess: closeBatchSheet,
     });
 }
@@ -1094,6 +1120,38 @@ function runCauseAction(action: CauseAction): void {
                 </div>
             </form>
             <form
+                v-else-if="batchSheet === 'close'"
+                id="batch-action-form"
+                class="grid gap-5"
+                @submit.prevent="submitClose"
+            >
+                <div class="grid gap-2">
+                    <Label for="close-reason">Why close it early?</Label
+                    ><Input id="close-reason" v-model="closing.reason" />
+                    <p class="text-muted-foreground text-xs">
+                        For example, a mid-day cash count.
+                    </p>
+                </div>
+                <label class="flex items-start gap-2 text-sm"
+                    ><input
+                        v-model="closing.confirmed"
+                        type="checkbox"
+                        class="mt-0.5"
+                    />
+                    Close this batch now. Cash recorded later today goes into a
+                    new batch.</label
+                >
+                <div
+                    v-if="closing.hasErrors"
+                    role="alert"
+                    class="text-destructive grid gap-1 text-sm"
+                >
+                    <p v-for="(error, key) in closing.errors" :key="key">
+                        {{ error }}
+                    </p>
+                </div>
+            </form>
+            <form
                 v-else-if="batchSheet === 'review'"
                 id="batch-action-form"
                 class="grid gap-5"
@@ -1188,7 +1246,14 @@ function runCauseAction(action: CauseAction): void {
                     >Cancel</Button
                 >
                 <Button
-                    v-if="batchSheet === 'handoff'"
+                    v-if="batchSheet === 'close'"
+                    type="submit"
+                    form="batch-action-form"
+                    :disabled="closing.processing || !closing.confirmed"
+                    >Close batch</Button
+                >
+                <Button
+                    v-else-if="batchSheet === 'handoff'"
                     type="submit"
                     form="batch-action-form"
                     :disabled="remittance.processing || !remittance.confirmed"

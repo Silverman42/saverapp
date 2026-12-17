@@ -181,6 +181,7 @@ class PlatformCatalogue
         'collection-batches.remittances.store' => 'financial',
         'collection-batches.settlements.store' => 'financial',
         'collection-batches.review' => 'mutation',
+        'collection-batches.close' => 'financial',
         'customers.collections.preview' => 'read',
         'customers.collections.store' => 'financial',
         'customers.invitations.cancel' => 'mutation',

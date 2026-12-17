@@ -266,6 +266,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('collection-batches', [ReconciliationController::class, 'index'])->name('collection-batches.index');
         Route::get('collection-batches/{batch}', [ReconciliationController::class, 'show'])->name('collection-batches.show');
         Route::post('collection-batches/{batch}/remittances', [ReconciliationController::class, 'remit'])->name('collection-batches.remittances.store');
+        Route::post('collection-batches/{batch}/close', [ReconciliationController::class, 'close'])->name('collection-batches.close');
         Route::post('collection-batches/{batch}/review', [ReconciliationController::class, 'review'])->name('collection-batches.review');
         Route::post('collection-batches/{batch}/exceptions', [ReconciliationController::class, 'reportException'])->name('collection-batches.exceptions.store');
         Route::post('collection-batches/{batch}/exceptions/{exception}/resolve', [ReconciliationController::class, 'resolveException'])->name('collection-batches.exceptions.resolve');
