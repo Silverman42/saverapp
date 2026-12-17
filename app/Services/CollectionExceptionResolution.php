@@ -13,6 +13,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -175,6 +176,11 @@ class CollectionExceptionResolution
             throw new LogicException('Exception resolution requires the guarded reconciliation transaction.');
         }
         $receipt = CollectionReceipt::query()->where('receipt_reference', $data['receipt_reference'])->lockForUpdate()->first();
+        if ($receipt === null || $receipt->collection_batch_id !== $batch->id) {
+            throw ValidationException::withMessages([
+                'receipt_reference' => ['No payment in this batch has that receipt number. Copy it from the Payments list on this page.'],
+            ]);
+        }
         if ($exception->collection_batch_id !== $batch->id || $exception->kind === 'overage'
             || $receipt === null || $receipt->collection_batch_id !== $batch->id || $receipt->replacement_reversal_id !== null
             || $exception->amount_kobo < 1 || $exception->amount_kobo > $receipt->tender_amount_kobo) {
@@ -183,7 +189,19 @@ class CollectionExceptionResolution
         $reversal = $data['resolution_kind'] === 'approved_correction'
             ? ReversalRequest::query()->where('reversal_id', $data['reversal_id'])->lockForUpdate()->first() : null;
         if ($data['resolution_kind'] === 'approved_correction' && $reversal === null) {
-            throw new ConflictHttpException('The approved receipt correction is unavailable.');
+            throw ValidationException::withMessages([
+                'reversal_id' => ['No correction has that number. Copy the ID of the approved reversal from the Reversals page.'],
+            ]);
+        }
+        $correctedReceiptId = $reversal?->dependency_snapshot['summary']['receipt_id'] ?? null;
+        if ($reversal !== null && $correctedReceiptId !== $receipt->id) {
+            $correctedReference = $correctedReceiptId === null ? null
+                : CollectionReceipt::query()->whereKey($correctedReceiptId)->value('receipt_reference');
+            throw ValidationException::withMessages([
+                'reversal_id' => [$correctedReference === null
+                    ? 'This correction is not for a payment receipt. Use the reversal that corrected this receipt.'
+                    : "This correction is for receipt {$correctedReference}, not {$receipt->receipt_reference}. Use the matching receipt number."],
+            ]);
         }
         $this->assertSource($receipt, $exception, $data['resolution_kind'], $reversal?->id);
         $position = app(CollectionBatchPosition::class)->read($batch);

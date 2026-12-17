@@ -500,6 +500,17 @@ function money(kobo: number): string {
                 </p>
                 <InputError :message="reversal.errors.received_amount_ngn" />
             </div>
+            <p
+                v-if="
+                    quote?.received_amount_supported === true &&
+                    reversal.reason_category === 'payment_not_received'
+                "
+                class="text-muted-foreground text-xs"
+            >
+                After approval, the full {{ money(quote.gross_kobo) }} comes off
+                the cash you owe for this batch. No cash is kept for a
+                replacement receipt.
+            </p>
             <div class="grid gap-2">
                 <Label for="correction-reason"
                     >Details

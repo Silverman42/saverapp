@@ -90,15 +90,7 @@ class CollectionReplacementService
 
     public function controlledAmount(ReversalRequest $reversal, CollectionReceipt $source): int
     {
-        $group = LedgerPostingGroup::query()->with('entries.account')->find($reversal->compensation_posting_group_id);
-        $dependencies = $reversal->getAttribute('dependency_snapshot');
-        if ($reversal->state !== 'approved_posted' || $reversal->customer_profile_id !== $source->customer_profile_id
-            || ! is_array($dependencies) || ($dependencies['summary']['receipt_id'] ?? null) !== $source->id
-            || $group?->event_type !== 'receipt_reclassification' || $group->source_type !== 'reversal_request'
-            || $group->source_id !== (string) $reversal->id || $group->customer_profile_id !== $source->customer_profile_id
-            || ($group->metadata['receipt_id'] ?? $source->id) !== $source->id) {
-            throw new ConflictHttpException('The approved controlled receipt provenance is unavailable.');
-        }
+        $group = $this->approvedReclassification($reversal, $source);
         $amount = $group->metadata['controlled_kobo'] ?? $source->tender_amount_kobo;
         $credits = $group->entries->filter(fn ($entry): bool => $entry->account->code === LedgerAccountCode::UnappliedFunds
             && $entry->side === LedgerEntrySide::Credit);
@@ -109,5 +101,38 @@ class CollectionReplacementService
         }
 
         return $amount;
+    }
+
+    /**
+     * Assert an approved correction found none of the receipt's cash was collected: nothing is held for a replacement
+     * and the full tender came off the recording Agent's cash responsibility.
+     */
+    public function assertNothingCollected(ReversalRequest $reversal, CollectionReceipt $source): void
+    {
+        $group = $this->approvedReclassification($reversal, $source);
+        $credits = $group->entries->filter(fn ($entry): bool => $entry->side === LedgerEntrySide::Credit);
+        $uncollected = $credits->filter(fn ($entry): bool => $entry->account->code === LedgerAccountCode::AgentReceivable);
+        if (($group->metadata['controlled_kobo'] ?? null) !== 0 || ($group->metadata['uncollected_kobo'] ?? null) !== $source->tender_amount_kobo
+            || $reversal->received_amount_kobo !== 0 || $source->method !== 'cash'
+            || $credits->contains(fn ($entry): bool => $entry->account->code === LedgerAccountCode::UnappliedFunds)
+            || $uncollected->count() !== 1 || $uncollected->first()->amount_kobo !== $source->tender_amount_kobo
+            || $uncollected->first()->agent_profile_id !== $source->recording_agent_profile_id) {
+            throw new ConflictHttpException('The approved correction does not clear the full uncollected tender.');
+        }
+    }
+
+    private function approvedReclassification(ReversalRequest $reversal, CollectionReceipt $source): LedgerPostingGroup
+    {
+        $group = LedgerPostingGroup::query()->with('entries.account')->find($reversal->compensation_posting_group_id);
+        $dependencies = $reversal->getAttribute('dependency_snapshot');
+        if ($reversal->state !== 'approved_posted' || $reversal->customer_profile_id !== $source->customer_profile_id
+            || ! is_array($dependencies) || ($dependencies['summary']['receipt_id'] ?? null) !== $source->id
+            || $group?->event_type !== 'receipt_reclassification' || $group->source_type !== 'reversal_request'
+            || $group->source_id !== (string) $reversal->id || $group->customer_profile_id !== $source->customer_profile_id
+            || ($group->metadata['receipt_id'] ?? $source->id) !== $source->id) {
+            throw new ConflictHttpException('The approved controlled receipt provenance is unavailable.');
+        }
+
+        return $group;
     }
 }

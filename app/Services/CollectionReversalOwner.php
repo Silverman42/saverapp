@@ -205,8 +205,22 @@ class CollectionReversalOwner implements ReversalOwnerContract
     }
 
     /**
+     * Whether this is an original cash receipt held by its recording Agent, so cash found never collected comes off their batch.
+     *
+     * @param  array{fingerprint: string, gross_kobo: int, summary: array<string, mixed>, dependencies: list<array<string, mixed>>}  $preview
+     */
+    public function isAgentCashReceipt(array $preview): bool
+    {
+        $receipt = CollectionReceipt::query()->whereKey($preview['summary']['receipt_id'] ?? null)->first();
+
+        return $receipt !== null && $receipt->method === 'cash' && $receipt->replacement_reversal_id === null
+            && $receipt->custody_account_code === LedgerAccountCode::AgentReceivable->value;
+    }
+
+    /**
      * Split a cash receipt reversal into the cash actually collected, which stays held as unapplied funds for a
      * replacement receipt, and the uncollected rest, which comes off the recording Agent's cash responsibility.
+     * A collected amount of zero means the payment was never received: the whole receipt comes off the Agent.
      *
      * @param  array{fingerprint: string, gross_kobo: int, summary: array<string, mixed>, dependencies: list<array<string, mixed>>}  $preview
      * @return array{fingerprint: string, gross_kobo: int, summary: array<string, mixed>, dependencies: list<array<string, mixed>>}
@@ -214,8 +228,8 @@ class CollectionReversalOwner implements ReversalOwnerContract
     public function withReceivedAmount(array $preview, int $receivedKobo, bool $forUpdate): array
     {
         [$receipt, $batch] = $this->partlyReceivedSource($preview, $forUpdate);
-        if ($receivedKobo < 1 || $receivedKobo >= $receipt->tender_amount_kobo) {
-            throw new ConflictHttpException('The collected amount must be more than zero and less than the recorded receipt.');
+        if ($receivedKobo < 0 || $receivedKobo >= $receipt->tender_amount_kobo) {
+            throw new ConflictHttpException('The collected amount must be less than the recorded receipt.');
         }
         $uncollected = $receipt->tender_amount_kobo - $receivedKobo;
         $position = app(CollectionBatchPosition::class)->read($batch);
@@ -228,7 +242,7 @@ class CollectionReversalOwner implements ReversalOwnerContract
             || $account->account_class !== LedgerAccountClass::AgentReceivable || $account->normal_balance !== LedgerEntrySide::Debit) {
             throw new ConflictHttpException('The Agent cash responsibility account is unavailable.');
         }
-        $summary = [...$preview['summary'], 'custody_disposition' => 'partly_received', 'controlled_kobo' => $receivedKobo,
+        $summary = [...$preview['summary'], 'custody_disposition' => $receivedKobo === 0 ? 'not_received' : 'partly_received', 'controlled_kobo' => $receivedKobo,
             'uncollected_kobo' => $uncollected, 'uncollected_account_id' => $account->id,
             'uncollected_agent_profile_id' => $receipt->recording_agent_profile_id];
         $dependencies = array_map(fn (array $dependency): array => $dependency['kind'] === 'custody'
@@ -250,7 +264,7 @@ class CollectionReversalOwner implements ReversalOwnerContract
             || ($preview['summary']['custody_disposition'] ?? null) !== 'received_and_controlled'
             || ($preview['summary']['no_money'] ?? true) !== false || ($preview['summary']['consumed_external_concession_kobo'] ?? null) !== 0
             || ($preview['summary']['controlled_kobo'] ?? null) !== $receipt->tender_amount_kobo) {
-            throw new ConflictHttpException('Only a full cash receipt can be corrected to a smaller collected amount.');
+            throw new ConflictHttpException('Only a full cash receipt can be corrected to a smaller or uncollected amount.');
         }
         $batch = CollectionBatch::query()->whereKey($receipt->collection_batch_id)->when($forUpdate, fn ($query) => $query->lockForUpdate())->first();
         if ($batch === null || $batch->custody_account_code !== LedgerAccountCode::AgentReceivable->value || $batch->status === 'reconciled'
@@ -268,10 +282,10 @@ class CollectionReversalOwner implements ReversalOwnerContract
         $business = BusinessProfile::current();
         $date = now($business->timezone)->toDateString();
         app(FinancialPeriodService::class)->assertOpen($date, $business->timezone, true);
-        if ($preview['summary']['controlled_kobo'] === 0) {
+        $uncollected = (int) ($preview['summary']['uncollected_kobo'] ?? 0);
+        if ($preview['summary']['controlled_kobo'] === 0 && $uncollected === 0) {
             return app(CollectionNoMoneyCorrection::class)->record($request, $preview, $reviewer);
         }
-        $uncollected = (int) ($preview['summary']['uncollected_kobo'] ?? 0);
         if ($uncollected !== 0 && ($request->received_amount_kobo !== $preview['summary']['controlled_kobo']
             || $preview['summary']['controlled_kobo'] + $uncollected !== $receipt->tender_amount_kobo)) {
             throw new ConflictHttpException('The collected amount and the correction do not reconcile.');
@@ -309,9 +323,11 @@ class CollectionReversalOwner implements ReversalOwnerContract
                 'idempotency_key' => 'receipt-compensation-'.$request->id.'-fee-'.$dependency['settlement_entry_id'], 'actor_user_id' => $reviewer->id,
                 'reason' => $request->internal_reason, 'customer_description' => $request->customer_explanation, 'ledger_posting_reference' => $group->posting_reference]);
         }
-        LedgerEntry::create(['ledger_posting_group_id' => $group->id, 'line_number' => $number++, 'ledger_account_id' => $preview['summary']['unapplied_mapping_id'],
-            'side' => LedgerEntrySide::Credit, 'amount_kobo' => $preview['summary']['controlled_kobo'], 'customer_profile_id' => $receipt->customer_profile_id,
-            'agent_profile_id' => ($preview['summary']['controlled_destination'] ?? 'unapplied') === 'wallet' ? null : $receipt->recording_agent_profile_id]);
+        if ($preview['summary']['controlled_kobo'] > 0) {
+            LedgerEntry::create(['ledger_posting_group_id' => $group->id, 'line_number' => $number++, 'ledger_account_id' => $preview['summary']['unapplied_mapping_id'],
+                'side' => LedgerEntrySide::Credit, 'amount_kobo' => $preview['summary']['controlled_kobo'], 'customer_profile_id' => $receipt->customer_profile_id,
+                'agent_profile_id' => ($preview['summary']['controlled_destination'] ?? 'unapplied') === 'wallet' ? null : $receipt->recording_agent_profile_id]);
+        }
         if ($uncollected > 0) {
             LedgerEntry::create(['ledger_posting_group_id' => $group->id, 'line_number' => $number, 'ledger_account_id' => $preview['summary']['uncollected_account_id'],
                 'side' => LedgerEntrySide::Credit, 'amount_kobo' => $uncollected, 'customer_profile_id' => $receipt->customer_profile_id,

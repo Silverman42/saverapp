@@ -11,6 +11,7 @@ use App\Models\LedgerEntry;
 use App\Models\LedgerPostingGroup;
 use App\Models\ReversalRequest;
 use App\Models\User;
+use App\Services\CollectionAllocationReleaseProof;
 use App\Services\CollectionBatchPosition;
 use App\Services\CollectionReadService;
 use App\Services\CollectionService;
@@ -163,4 +164,63 @@ test('the batch page shows the corrected expected cash and the uncollected amoun
     $this->get(route('collection-batches.show', $receipt->collection_batch_id))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('batch.expected_kobo', 200000)
             ->where('batch.uncollected_kobo', 200000)->where('batch.outstanding_kobo', 200000));
+});
+
+test('a cash payment that was never received comes off the Agent batch in full with nothing held for replacement', function (): void {
+    $this->freezeTime();
+    ['agent' => $agent, 'customer' => $customer, 'plan' => $plan, 'receipt' => $receipt, 'original' => $original] = partlyCollectedReceipt();
+    $batch = CollectionBatch::findOrFail($receipt->collection_batch_id);
+
+    $quote = $this->actingAs($agent)->postJson(route('reversals.preview', $original->posting_reference))->assertOk()->json();
+    $this->post(route('reversals.store', $original->posting_reference), partlyCollectedRequest($quote, [
+        'reason_category' => 'payment_not_received', 'received_amount_ngn' => null,
+        'internal_reason' => 'The Customer never handed over the cash.',
+    ]))->assertRedirect()->assertSessionHasNoErrors();
+    $pending = ReversalRequest::query()->sole();
+    expect($pending->received_amount_kobo)->toBe(0)
+        ->and($pending->dependency_snapshot['summary']['uncollected_kobo'])->toBe(400000);
+
+    $admin = partlyCollectedReviewer();
+    $review = $this->actingAs($admin)->getJson(route('reversals.review-preview', $pending))->assertOk()->json();
+    expect($review['summary']['custody_disposition'])->toBe('not_received')
+        ->and($review['summary']['controlled_kobo'])->toBe(0);
+    $this->withSession(cashSession())->post(route('reversals.approve', $pending), ['attempt_reference' => (string) Str::uuid(),
+        'version' => $pending->version, 'preview_fingerprint' => $review['preview_fingerprint'],
+        'decision_reason' => 'Confirmed no cash was collected.', 'confirmed' => true])
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    $pending->refresh();
+    $credits = LedgerEntry::query()->where('ledger_posting_group_id', $pending->compensation_posting_group_id)
+        ->where('side', LedgerEntrySide::Credit)->with('account')->get();
+    expect($pending->state)->toBe('approved_posted')
+        ->and($credits)->toHaveCount(1)
+        ->and($credits->first()->account->code)->toBe(LedgerAccountCode::AgentReceivable)
+        ->and($credits->first()->amount_kobo)->toBe(400000)
+        ->and($credits->first()->agent_profile_id)->toBe($receipt->recording_agent_profile_id)
+        ->and(app(CollectionBatchPosition::class)->read($batch->fresh())['expected_kobo'])->toBe(0)
+        ->and(app(CollectionReadService::class)->position($customer)['liability_kobo'])->toBe(0);
+    app(CollectionAllocationReleaseProof::class)->assertForPlans(DB::table('thrift_plans')->where('id', $plan->id)->select('id'));
+
+    $this->actingAs($agent)->get(route('reversals.show', $pending))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('can_replace', false));
+});
+
+test('a never-received payment on a cash receipt is refused once the Agent has handed over its cash', function (): void {
+    ['agent' => $agent, 'receipt' => $receipt, 'original' => $original] = partlyCollectedReceipt();
+    $this->travel(3)->days();
+    $this->artisan('collections:freeze-batches')->assertSuccessful();
+    $batch = CollectionBatch::findOrFail($receipt->collection_batch_id);
+    $cashier = User::factory()->admin()->withTwoFactor()->create();
+    $cashier->givePermissionTo([AdminPermission::CashExecute, AdminPermission::ReconciliationManage]);
+    $this->actingAs($cashier)->withSession(cashSession())->post(route('collection-batches.remittances.store', $batch), [
+        'handoff_reference' => 'HANDOFF-1000', 'amount_ngn' => '1000.00', 'handoff_date' => now('Africa/Lagos')->toDateString(),
+        'receiving_location' => 'Business till', 'source_attestation' => 'Counted handed-over cash.', 'batch_version' => $batch->version, 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $quote = $this->actingAs($agent)->postJson(route('reversals.preview', $original->posting_reference))->assertOk()->json();
+    $this->postJson(route('reversals.store', $original->posting_reference), partlyCollectedRequest($quote, [
+        'reason_category' => 'payment_not_received', 'received_amount_ngn' => null,
+    ]))->assertConflict();
+
+    expect(ReversalRequest::query()->count())->toBe(0);
 });

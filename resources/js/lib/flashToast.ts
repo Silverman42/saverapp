@@ -18,6 +18,15 @@ export function showToast(data: FlashToast): void {
 }
 
 /**
+ * Shows the error toast for a failed HTTP response. Use it from a visit's
+ * `onHttpException` callback that returns `false`, because that skips the
+ * global `httpException` event and its toast.
+ */
+export function showHttpExceptionToast(status: number): void {
+    showToast(describeHttpException(status));
+}
+
+/**
  * Describes a failed HTTP response in words a user can act on.
  */
 function describeHttpException(status: number): FlashToast {
@@ -34,6 +43,15 @@ function describeHttpException(status: number): FlashToast {
             type: "error",
             title: "Not found",
             description: "The record may have been moved or removed.",
+        };
+    }
+
+    if (status === 409) {
+        return {
+            type: "error",
+            title: "Could not save",
+            description:
+                "The record changed or cannot be used here. Refresh and check the details.",
         };
     }
 

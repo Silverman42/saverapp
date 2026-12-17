@@ -16,6 +16,7 @@ use App\Services\FeeObligationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 require_once __DIR__.'/../CollectionExceptionFixtures.php';
@@ -101,6 +102,42 @@ test('an approved receipt correction may resolve investigation while original Ag
         'batch_version' => $batch->fresh()->version, 'reason' => 'Original Agent custody still requires handoff.', 'confirmed' => true,
     ])->assertRedirect()->assertSessionHasNoErrors();
     expect($batch->fresh()->status)->toBe('exception');
+});
+
+test('unknown receipt or correction numbers return form errors instead of an error page', function (array $override, string $field): void {
+    [, , $receipt, $exception] = matchedTransferExceptionFixture($this);
+    $this->from(route('collection-batches.show', $receipt->batch))->post(route('collection-batches.exceptions.resolve', [$receipt->batch, $exception]), [
+        'batch_version' => $receipt->batch->fresh()->version, 'resolution_kind' => 'approved_correction',
+        'receipt_reference' => $receipt->receipt_reference, 'reversal_id' => 'not-a-real-correction',
+        'reason' => 'Linking the approved correction.', 'confirmed' => true, ...$override,
+    ])->assertRedirect(route('collection-batches.show', $receipt->batch))->assertSessionHasErrors($field);
+    expect($exception->fresh()->status)->toBe('open');
+    $this->assertDatabaseCount('financial_workflow_supplements', 0);
+})->with([
+    'unknown correction' => [[], 'reversal_id'],
+    'unknown receipt' => [['receipt_reference' => 'NOT-IN-BATCH'], 'receipt_reference'],
+]);
+
+test('a correction for a different receipt returns a form error naming its receipt', function (): void {
+    [$agent, $customer, $admin, $batch] = collectionInvestigationFixture($this, openCase: false);
+    config()->set('collections.receipt_corrections_enabled', true);
+    LedgerAccount::query()->update(['mapping_status' => 'mapped']);
+    $receipt = CollectionReceipt::query()->sole();
+    $assignment = CustomerAssignment::query()->where('customer_profile_id', $customer->id)->sole();
+    $original = LedgerPostingGroup::query()->findOrFail($receipt->savings_posting_group_id);
+    $reversal = approveReceiptCorrection($this, $agent, $customer, $assignment, $original)->fresh();
+    $this->actingAs($admin)->post(route('collection-batches.review', $batch), [
+        'batch_version' => $batch->fresh()->version, 'reason' => 'Original physical custody remains with the recording Agent.', 'confirmed' => true,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $other = CollectionReceipt::query()->create([...collect($receipt->getAttributes())->except(['id', 'receipt_reference', 'attempt_reference'])->all(),
+        'receipt_reference' => 'TXN-OTHER-RECEIPT', 'attempt_reference' => (string) Str::uuid()]);
+    $exception = CollectionException::query()->sole();
+    $this->from(route('collection-batches.show', $batch))->post(route('collection-batches.exceptions.resolve', [$batch, $exception]), [
+        'batch_version' => $batch->fresh()->version, 'resolution_kind' => 'approved_correction',
+        'receipt_reference' => $other->receipt_reference, 'reversal_id' => $reversal->reversal_id,
+        'reason' => 'Linking the approved correction.', 'confirmed' => true,
+    ])->assertSessionHasErrors(['reversal_id' => "This correction is for receipt {$receipt->receipt_reference}, not TXN-OTHER-RECEIPT. Use the matching receipt number."]);
+    expect($exception->fresh()->status)->toBe('open');
 });
 
 test('late audit failure rolls back matched-payment resolution and immutable supplement together', function (): void {

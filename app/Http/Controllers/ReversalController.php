@@ -78,6 +78,7 @@ class ReversalController extends Controller
                 && Gate::forUser($request->user())->allows('initiateReversal', $reversal->customerProfile) && $reversal->evidenceFiles()->count() < 3,
             'can_replace' => $reversal->state === 'approved_posted'
                 && LedgerPostingGroup::query()->find($reversal->compensation_posting_group_id)?->event_type === 'receipt_reclassification'
+                && $reversal->received_amount_kobo !== 0
                 && ! CollectionReceipt::query()->where('replacement_reversal_id', $reversal->id)->exists()
                 && Gate::forUser($request->user())->allows('recordCollection', $reversal->customerProfile),
             'can_review' => $canReview && $reversal->state === 'pending_review',

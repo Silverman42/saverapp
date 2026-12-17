@@ -179,8 +179,12 @@ class ReversalService
             $receivedKobo = isset($data['received_amount_kobo']) ? (int) $data['received_amount_kobo'] : null;
             $ownerPreview = ['fingerprint' => $quote['owner_fingerprint'], 'gross_kobo' => $quote['gross_kobo'],
                 'summary' => $quote['summary'], 'dependencies' => $quote['dependencies']];
+            $owner = $this->capabilities->resolve($lockedOriginal);
+            if ($data['reason_category'] === 'payment_not_received' && $owner instanceof CollectionReversalOwner
+                && $owner->isAgentCashReceipt($ownerPreview)) {
+                $receivedKobo = 0;
+            }
             if ($receivedKobo !== null) {
-                $owner = $this->capabilities->resolve($lockedOriginal);
                 if (! $owner instanceof CollectionReversalOwner) {
                     throw new ConflictHttpException('Only a cash receipt can be corrected to a smaller collected amount.');
                 }
@@ -434,8 +438,12 @@ class ReversalService
 
             return;
         }
-        app(CollectionReplacementService::class)->controlledAmount($request, $receipt);
         $compensation = LedgerPostingGroup::query()->with('entries.account')->findOrFail($request->compensation_posting_group_id);
+        if (($compensation->metadata['controlled_kobo'] ?? null) === 0) {
+            app(CollectionReplacementService::class)->assertNothingCollected($request, $receipt);
+        } else {
+            app(CollectionReplacementService::class)->controlledAmount($request, $receipt);
+        }
         $this->assertCompensation($request, $compensation);
         if ($receipt->savings_amount_kobo > 0) {
             $credits = $original->entries()->with('account')->where('side', LedgerEntrySide::Credit)->get();

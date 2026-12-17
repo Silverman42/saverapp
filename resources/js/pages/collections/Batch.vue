@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { showHttpExceptionToast } from "@/lib/flashToast";
 import { statusTone } from "@/lib/status";
 import {
     Select,
@@ -40,6 +41,7 @@ import {
     review as reviewBatch,
 } from "@/routes/collection-batches";
 import { store as storeRemittance } from "@/routes/collection-batches/remittances";
+import { index as reversalsIndex } from "@/routes/reversals";
 import {
     resolve as resolveException,
     reopen as reopenException,
@@ -306,6 +308,11 @@ function resolveEvidence(exceptionId: number): void {
         return;
     resolution.post(resolveException.url([props.batch.id, exceptionId]), {
         onSuccess: closeIssueSheet,
+        onHttpException: (response) => {
+            showHttpExceptionToast(response.status);
+
+            return false;
+        },
     });
 }
 function advanceException(exceptionId: number, status: string): void {
@@ -1335,6 +1342,10 @@ function runCauseAction(action: CauseAction): void {
                             v-model="resolution.receipt_reference"
                             maxlength="80"
                         />
+                        <p class="text-muted-foreground text-xs">
+                            Copy it from the Payments list under Records on
+                            this page.
+                        </p>
                     </div>
                     <div
                         v-if="
@@ -1349,6 +1360,16 @@ function runCauseAction(action: CauseAction): void {
                             v-model="resolution.reversal_id"
                             maxlength="80"
                         />
+                        <p class="text-muted-foreground text-xs">
+                            Use the ID of the approved reversal for this
+                            receipt, shown on the
+                            <Link
+                                :href="reversalsIndex()"
+                                class="underline underline-offset-4"
+                                >Reversals</Link
+                            >
+                            page.
+                        </p>
                     </div>
                     <div class="grid gap-2">
                         <Label
