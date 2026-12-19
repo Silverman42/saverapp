@@ -778,7 +778,7 @@ const adminSections: HelpSection[] = [
                 permission: "reconciliation.manage",
                 answer: [
                     "Go to Cash batches. Batches are ready for review once their day has ended.",
-                    "Record the remittance: reference, amount, date and where it was received.",
+                    "Confirm the cash: amount, date, where it was received and who counted it. The reference is created for you.",
                     "Review the batch. It is reconciled if nothing is outstanding. Otherwise a cash shortage is opened.",
                 ],
             },

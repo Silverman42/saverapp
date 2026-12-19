@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { showHttpExceptionToast } from "@/lib/flashToast";
+import { newOperationReference } from "@/lib/operation-reference";
 import { statusTone } from "@/lib/status";
 import {
     Select,
@@ -233,6 +234,7 @@ const batchActions = computed(() => {
     if (
         props.can_manage &&
         props.batch.cash_handoff_allowed &&
+        props.batch.outstanding_kobo > 0 &&
         isWorkable.value
     ) {
         actions.push({ key: "handoff", label: "Confirm cash" });
@@ -294,9 +296,21 @@ const closeIssueSheet = (): void => {
     issueSheet.value = null;
 };
 
+/** Retries keep the same reference, so a lost response cannot record the same cash twice. */
 function confirmRemittance(): void {
+    remittance.handoff_reference ||= newOperationReference();
     remittance.post(storeRemittance.url(props.batch.id), {
-        onSuccess: closeBatchSheet,
+        onSuccess: () => {
+            remittance.reset(
+                "handoff_reference",
+                "amount_ngn",
+                "handoff_date",
+                "receiving_location",
+                "source_attestation",
+                "confirmed",
+            );
+            closeBatchSheet();
+        },
     });
 }
 function submitClose(): void {
@@ -1075,16 +1089,6 @@ function runCauseAction(action: CauseAction): void {
                             v-model="remittance.handoff_date"
                         />
                     </div>
-                </div>
-                <div class="grid gap-2">
-                    <Label for="handoff-reference">Handover reference</Label
-                    ><Input
-                        id="handoff-reference"
-                        v-model="remittance.handoff_reference"
-                    />
-                    <p class="text-muted-foreground text-xs">
-                        Use a reference you have not used before.
-                    </p>
                 </div>
                 <div class="grid gap-2">
                     <Label for="handoff-location">Where you received it</Label
